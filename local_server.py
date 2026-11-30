@@ -593,8 +593,21 @@ ID usuario: {row_get(u,'id')}
                     if not api_key:
                         return self.respond({'detail':'SCRAPER_API_KEY no configurada'}, 503)
                     import urllib.parse as _up
-                    # render=true helps JS-heavy ecommerce sites; skip for API/JSON and simple search pages
-                    plain = ('api.mercadolibre.com' in target) or target.endswith('.json') or '/api/' in target \
+                    # Fast path: fetch public APIs directly (no ScraperAPI needed)
+                    direct_hosts = ('api.mercadolibre.com',)
+                    if any(h in target for h in direct_hosts):
+                        try:
+                            import urllib.request as _ur
+                            req = _ur.Request(target, headers={'User-Agent':'CotizadorPro/1.0','Accept':'application/json,text/plain,*/*'})
+                            with _ur.urlopen(req, timeout=12) as resp:
+                                raw = resp.read(2_000_000)
+                            content = raw.decode('utf-8', errors='replace')
+                            return self.respond({'ok':True,'content':content[:300_000]})
+                        except Exception as e:
+                            return self.respond({'detail':'Error fetch directo: ' + str(e)[:200]}, 502)
+
+                    # render=true helps JS-heavy ecommerce sites; skip for simple search pages
+                    plain = target.endswith('.json') \
                         or 'duckduckgo.com/html' in target or 'duckduckgo.com/lite' in target \
                         or 'google.com/search' in target or 'bing.com/search' in target
                     render_flag = 'false' if plain else 'true'
