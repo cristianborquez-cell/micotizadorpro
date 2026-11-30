@@ -593,9 +593,11 @@ ID usuario: {row_get(u,'id')}
                     if not api_key:
                         return self.respond({'detail':'SCRAPER_API_KEY no configurada'}, 503)
                     import urllib.parse as _up
-                    # render=true helps JS-heavy ecommerce sites; skip it for plain API/JSON endpoints
-                    is_api = ('api.mercadolibre.com' in target) or target.endswith('.json') or '/api/' in target
-                    render_flag = 'false' if is_api else 'true'
+                    # render=true helps JS-heavy ecommerce sites; skip for API/JSON and simple search pages
+                    plain = ('api.mercadolibre.com' in target) or target.endswith('.json') or '/api/' in target \
+                        or 'duckduckgo.com/html' in target or 'duckduckgo.com/lite' in target \
+                        or 'google.com/search' in target or 'bing.com/search' in target
+                    render_flag = 'false' if plain else 'true'
                     fetch_url = 'https://api.scraperapi.com?api_key=' + _up.quote(api_key, safe='') + '&render=' + render_flag + '&country_code=cl&device_type=desktop&url=' + _up.quote(target, safe='')
                     try:
                         import urllib.request as _ur
