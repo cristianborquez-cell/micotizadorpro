@@ -935,18 +935,20 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
         }
 
         function _normTxt(s){ return (s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim(); }
-        function _lev(a,b){ if(!a||!b) return 99; if(a===b) return 0; const m=a.length,n=b.length; if(Math.abs(m-n)>2) return 99; const dp=Array.from({length:m+1},(_,i)=>[i]); for(let j=1;j<=n;j++) dp[0][j]=j; for(let i=1;i<=m;i++){ for(let j=1;j<=n;j++){ const c=a[i-1]===b[j-1]?0:1; dp[i][j]=Math.min(dp[i-1][j]+1,dp[i][j-1]+1,dp[i-1][j-1]+c); } } return dp[m][n]; }
-        const _CORR = {semento:'cemento',semeto:'cemento',pael:'panel',pnel:'panel',zolar:'solar',sollar:'solar',hinbersor:'inversor',inverzor:'inversor',inbersor:'inversor',imbesor:'inversor',bateriaa:'bateria',cabel:'cable',tornilo:'tornillo',pinturra:'pintura',ladrilo:'ladrillo',fieroo:'fierro',canaleta:'canaleta',tubero:'tuberia'};
-        const _KEYWORDS = ['panel','solar','fotovoltaico','inversor','bateria','controlador','regulador','cemento','hormigon','madera','fierro','pintura','tornillo','perno','cable','conductor','interruptor','tablero','canaleta','tuberia','taladro','esmeril','sierra','martillo','llave','destornillador','herramienta','ceramica','porcelanato','ladrillo','yeso','pvc','tubo','led','luminaria'];
+        function _fonetica(s){ s=_normTxt(s).replace(/\s+/g,''); if(!s) return ''; s=s.replace(/h/g,'').replace(/qu/g,'k').replace(/ci/g,'si').replace(/ce/g,'se').replace(/cy/g,'si').replace(/ca/g,'ka').replace(/co/g,'ko').replace(/cu/g,'ku').replace(/ck/g,'k').replace(/c/g,'k').replace(/ge/g,'je').replace(/gi/g,'ji').replace(/gue/g,'ge').replace(/gui/g,'gi').replace(/g/g,'g').replace(/j/g,'j').replace(/z/g,'s').replace(/v/g,'b').replace(/ll/g,'y').replace(/y/g,'y').replace(/w/g,'u').replace(/x/g,'ks').replace(/rr/g,'r').replace(/ñ/g,'n'); return s.replace(/(.)\1+/g,'$1'); }
+        function _lev(a,b){ a=_normTxt(a); b=_normTxt(b); if(!a||!b) return 99; if(a===b) return 0; const m=a.length,n=b.length; if(Math.abs(m-n)>3) return 99; const dp=Array.from({length:m+1},(_,i)=>i); for(let j=1;j<=n;j++){ let prev=dp[0]; dp[0]=j; for(let i=1;i<=m;i++){ const tmp=dp[i]; const c=a[i-1]===b[j-1]?0:1; dp[i]=Math.min(dp[i]+1,dp[i-1]+1,prev+c); prev=tmp; } } return dp[m]; }
+        const _CORR = {semento:'cemento',semeto:'cemento',cementoo:'cemento',pael:'panel',pnel:'panel',pannel:'panel',zolar:'solar',sollar:'solar',slar:'solar',hinbersor:'inversor',inverzor:'inversor',inbersor:'inversor',imbesor:'inversor',hinversor:'inversor',inverson:'inversor',bateriaa:'bateria',vateria:'bateria',cabel:'cable',cble:'cable',tornilo:'tornillo',pinturra:'pintura',ladrilo:'ladrillo',fieroo:'fierro',tubero:'tuberia',maderaa:'madera'};
+        const _KEYWORDS = ['panel','solar','fotovoltaico','inversor','bateria','controlador','regulador','estructura','riel','conector','cable','conductor','breaker','interruptor','tablero','canaleta','tuberia','ducto','enchufe','tomacorriente','luminaria','foco','led','cemento','hormigon','madera','fierro','acero','pintura','tornillo','perno','tuerca','arandela','ladrillo','ceramica','porcelanato','yeso','vulcanita','pvc','tubo','herramienta','taladro','esmeril','sierra','martillo','llave','destornillador','alicate','nivel','prensa','griferia','valvula','bomba','caldera','termo','estanque','aislacion','lana','poliestireno','teja','zinc','membrana','impermeabilizante','adhesivo','silicona','sellante','ampolleta','reflector','proyector'];
         function corregirTyposBusqueda(desc){
             const words = _normTxt(desc).split(/\s+/).filter(Boolean);
             const corrected = words.map(w => {
                 if(_CORR[w]) return _CORR[w];
                 if(_KEYWORDS.includes(w)) return w;
                 if(w.length < 4) return w;
-                let best=w, bestD=99;
-                for(const k of _KEYWORDS){ const d=_lev(w,k); if(d<bestD){ bestD=d; best=k; } }
-                return (bestD<=1 || (w.length>=6 && bestD<=2)) ? best : w;
+                const fw=_fonetica(w);
+                let best=w, bestD=99, bestF=99;
+                for(const k of _KEYWORDS){ const d=_lev(w,k); const fk=_fonetica(k); const fd=(fw&&fk)?_lev(fw,fk):99; if(d<bestD||(d===bestD&&fd<bestF)){ bestD=d; bestF=fd; best=k; } else if(fd<bestF && d<=bestD+1){ bestF=fd; bestD=d; best=k; } }
+                return (bestD<=1 || (w.length>=6 && bestD<=2) || (bestF<=1 && bestD<=2)) ? best : w;
             });
             return corrected.join(' ');
         }
@@ -1130,16 +1132,27 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         const ctrl = new AbortController();
                         const t = setTimeout(()=>ctrl.abort(), timeoutMs);
                         const priceRe = /\\$\\s*([0-9]{1,3}(?:\\.[0-9]{3})+|[0-9]{4,7})/g;
-                        const CORR = {semento:'cemento','semeto':'cemento',hormigon:'hormigon','ormigon':'hormigon',pael:'panel',pnel:'panel','zolar':'solar','sollar':'solar',hinbersor:'inversor','inverso':'inversor','inverzor':'inversor','bersor':'inversor',bateria:'bateria','bateriaa':'bateria',cabel:'cable',cble:'cable',tornilo:'tornillo',tornillo:'tornillo',pinturra:'pintura',fieroo:'fierro',ladrilo:'ladrillo',ceramica:'ceramica',tubero:'tuberia',canaleta:'canaleta'};
+                        const CORR = {semento:'cemento',semeto:'cemento','cementoo':'cemento',pael:'panel',pnel:'panel',pannel:'panel','zolar':'solar',sollar:'solar','slar':'solar',hinbersor:'inversor',inverzor:'inversor',inbersor:'inversor',imbesor:'inversor',hinversor:'inversor',inverson:'inversor',bateriaa:'bateria',vateria:'bateria',cabel:'cable',cble:'cable',tornilo:'tornillo',pinturra:'pintura',ladrilo:'ladrillo',fieroo:'fierro',tubero:'tuberia','maderaa':'madera',leds:'led',foco:'foco',focos:'foco'};
+                        const KEYWORDS = ['panel','solar','fotovoltaico','inversor','bateria','controlador','regulador','estructura','riel','conector','cable','conductor','breaker','interruptor','tablero','canaleta','tuberia','ducto','enchufe','tomacorriente','luminaria','foco','led','cemento','hormigon','madera','fierro','acero','pintura','tornillo','perno','tuerca','arandela','ladrillo','ceramica','porcelanato','yeso','vulcanita','pvc','tubo','herramienta','taladro','esmeril','sierra','martillo','llave','destornillador','alicate','nivel','prensa','griferia','valvula','bomba','caldera','termo','estanque','aislacion','lana','poliestireno','teja','zinc','membrana','impermeabilizante','adhesivo','silicona','sellante'];
                         function norm(s){ return (s||'').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim(); }
-                        function lev(a,b){ a=norm(a); b=norm(b); if(!a||!b) return 99; if(a===b) return 0; const m=a.length,n=b.length; if(Math.abs(m-n)>2) return 99; let dp=Array.from({length:m+1},(_,i)=>[i]); for(let j=1;j<=n;j++) dp[0][j]=j; for(let i=1;i<=m;i++){ for(let j=1;j<=n;j++){ const c=a[i-1]===b[j-1]?0:1; dp[i][j]=Math.min(dp[i-1][j]+1,dp[i][j-1]+1,dp[i-1][j-1]+c); } } return dp[m][n]; }
-                        function tokMatch(tok, textLower){ tok=norm(tok); if(!tok) return false; if(textLower.includes(tok)) return true; const corr=CORR[tok]; if(corr && textLower.includes(corr)) return true; // fuzzy for tokens >=4 chars
-                            if(tok.length<4) return false;
-                            const words = textLower.split(/[^a-z0-9]+/).filter(w=>w.length>=4);
-                            for(const w of words){ if(Math.abs(w.length-tok.length)>2) continue; const d=lev(tok,w); if(d<=1 || (tok.length>=6 && d<=2)) return true; }
+                        function fonetica(s){
+                            s = norm(s).replace(/\\s+/g,'');
+                            if(!s) return '';
+                            s = s.replace(/h/g,'').replace(/qu/g,'k').replace(/ci/g,'si').replace(/ce/g,'se').replace(/cy/g,'si')
+                                 .replace(/ca/g,'ka').replace(/co/g,'ko').replace(/cu/g,'ku').replace(/ck/g,'k').replace(/c/g,'k')
+                                 .replace(/ge/g,'je').replace(/gi/g,'ji').replace(/gue/g,'ge').replace(/gui/g,'gi').replace(/g/g,'g')
+                                 .replace(/j/g,'j').replace(/z/g,'s').replace(/v/g,'b').replace(/ll/g,'y').replace(/y/g,'y')
+                                 .replace(/w/g,'u').replace(/x/g,'ks').replace(/rr/g,'r').replace(/ñ/g,'n');
+                            s = s.replace(/(.)\\1+/g,'$1');
+                            return s;
+                        }
+                        function lev(a,b){ a=norm(a); b=norm(b); if(!a||!b) return 99; if(a===b) return 0; const m=a.length,n=b.length; if(Math.abs(m-n)>3) return 99; const dp=Array.from({length:m+1},(_,i)=>i); for(let j=1;j<=n;j++){ let prev=dp[0]; dp[0]=j; for(let i=1;i<=m;i++){ const tmp=dp[i]; const c=a[i-1]===b[j-1]?0:1; dp[i]=Math.min(dp[i]+1,dp[i-1]+1,prev+c); prev=tmp; } } return dp[m]; }
+                        function corrToken(tok){ tok=norm(tok); if(!tok) return tok; if(CORR[tok]) return CORR[tok]; if(KEYWORDS.includes(tok)) return tok; if(tok.length<4) return tok; const f=fonetica(tok); let best=tok,bestD=99,bestF=99; for(const k of KEYWORDS){ const d=lev(tok,k); const fk=fonetica(k); const fd=(f&&fk)?lev(f,fk):99; if(d<bestD || (d===bestD&&fd<bestF)){ bestD=d; bestF=fd; best=k; } else if(fd<bestF && d<=bestD+1){ bestF=fd; bestD=d; best=k; } } if(bestD<=1 || (tok.length>=6 && bestD<=2) || (bestF<=1 && bestD<=2)) return best; return tok; }
+                        function tokMatch(tok, textLower){ tok=norm(tok); if(!tok) return false; if(textLower.includes(tok)) return true; const ct=corrToken(tok); if(ct!==tok && textLower.includes(ct)) return true; const ft=fonetica(tok); if(!ft || tok.length<4) return false; const words = textLower.split(/[^a-z0-9]+/).filter(w=>w.length>=3);
+                            for(const w of words){ if(Math.abs(w.length-tok.length)>3) continue; if(fonetica(w)===ft) return true; const d=lev(tok,w); if(d<=1 || (tok.length>=6 && d<=2)) return true; }
                             return false;
                         }
-                        function tokensFromQuery(q){ return norm(q).split(/\\s+/).filter(t=>t.length>=2 && !['precio','chile','para','con','del','las','los','una','por','www','com'].includes(t)); }
+                        function tokensFromQuery(q){ return norm(q).split(/\\s+/).map(corrToken).filter(t=>t.length>=2 && !['precio','chile','para','con','del','las','los','una','por','www','com'].includes(t)); }
                         function pageRelevance(html, url, tokens){
                             const h = (html||'').slice(0,80000);
                             const lower=norm(h+' '+(url||''));
