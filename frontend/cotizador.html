@@ -1003,18 +1003,25 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
             const forceTimeout = () => {
                 if (_busquedaAbort === ctrl) { try { ctrl.abort(); } catch(_){} finalizarUI('Búsqueda cancelada por tiempo. Intenta de nuevo.'); }
             };
-            watchdog = setTimeout(forceTimeout, 70000);
-            watchdogIv = setInterval(() => { if (Date.now() - startedAt > 75000) forceTimeout(); }, 5000);
+            const _wdMs = 180000;
+            watchdog = setTimeout(forceTimeout, _wdMs);
+            watchdogIv = setInterval(() => { if (Date.now() - startedAt > _wdMs + 5000) forceTimeout(); }, 5000);
             try {
                 const apiKey = '';
                 const queryBusqueda = enriquecerQuery(desc);
                 let sitios = obtenerSitiosBusqueda();
                 const esGenerico = sitios.length === 1 && !sitios[0].dominio;
-                // Búsqueda nacional: agregar fuentes públicas
+                // Búsqueda nacional: fuentes públicas/APIs y tiendas web
                 if (esGenerico) {
                     sitios = [
                         { nombre: 'MercadoLibre Chile', key: 'mercadolibre', dominio: '', prioridad: 1, tipo: 'ml' },
-                        { nombre: 'Búsqueda web Chile', key: 'generico', dominio: '', prioridad: 2, tipo: 'web' }
+                        { nombre: 'Falabella', key: 'falabella', dominio: 'www.falabella.com', prioridad: 2, tipo: 'web' },
+                        { nombre: 'Paris', key: 'paris', dominio: 'www.paris.cl', prioridad: 3, tipo: 'web' },
+                        { nombre: 'Ripley', key: 'ripley', dominio: 'simple.ripley.cl', prioridad: 4, tipo: 'web' },
+                        { nombre: 'Lider', key: 'lider', dominio: 'www.lider.cl', prioridad: 5, tipo: 'web' },
+                        { nombre: 'Sodimac', key: 'sodimac', dominio: 'www.sodimac.cl', prioridad: 6, tipo: 'web' },
+                        { nombre: 'Easy', key: 'easy', dominio: 'www.easy.cl', prioridad: 7, tipo: 'web' },
+                        { nombre: 'Búsqueda web Chile', key: 'generico', dominio: '', prioridad: 8, tipo: 'web' }
                     ];
                 }
                 const cacheKey = sitios.map(s=>s.key||s.dominio||'generico');
@@ -1040,9 +1047,10 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         } else {
                             tarea = buscarGenericoChile(queryBusqueda, apiKey, timeoutMs);
                         }
+                        const raceMs = esGenerico ? 25000 : 50000;
                         const val = await Promise.race([
                             tarea,
-                            new Promise(res => setTimeout(() => res(0), 50000)),
+                            new Promise(res => setTimeout(() => res(0), raceMs)),
                             new Promise(res => { if (signal.aborted) return res(0); signal.addEventListener('abort', () => res(0), { once: true }); })
                         ]);
                         if (signal.aborted) break;
