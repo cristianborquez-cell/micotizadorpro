@@ -975,15 +975,19 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
             }
             const desc = document.getElementById('descripcion').value.trim();
             if (!desc) { alert('Ingresa una descripción.'); return; }
+            // Limpieza completa antes de cada búsqueda
+            mejorCostoEncontrado = 0;
+            document.getElementById('mejorPrecio').value = '$0';
+            document.getElementById('tiendaMejor').textContent = '';
+            document.getElementById('errorPrecioProducto').classList.remove('visible');
+            contenedor.innerHTML = '<p style="color:#888;text-align:center">Consultando fuentes (resultados progresivos)...</p>';
+            estado.textContent = 'Iniciando búsqueda...';
             const ctrl = new AbortController();
             _busquedaAbort = ctrl;
             const { signal } = ctrl;
             btn.textContent = '⏹ Cancelar búsqueda';
             btn.disabled = false;
             btn.classList.add('buscando');
-            document.getElementById('errorPrecioProducto').classList.remove('visible');
-            contenedor.innerHTML = '<p style="color:#888;text-align:center">Consultando tiendas (resultados progresivos)...</p>';
-            estado.textContent = 'Iniciando búsqueda...';
             let watchdog = null;
             let watchdogIv = null;
             const startedAt = Date.now();
@@ -1004,40 +1008,38 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
             try {
                 const apiKey = '';
                 const queryBusqueda = enriquecerQuery(desc);
-                const sitios = obtenerSitiosBusqueda();
-                const cacheKey = sitios.map(s=>s.dominio||'generico');
-                const cached = _getCached(desc, cacheKey);
-                if (cached && cached.length) {
-                    renderResultadosBusqueda(cached, desc, false, true);
-                    finalizarUI();
-                    return;
+                let sitios = obtenerSitiosBusqueda();
+                const esGenerico = sitios.length === 1 && !sitios[0].dominio;
+                // Búsqueda nacional: agregar fuentes públicas
+                if (esGenerico) {
+                    sitios = [
+                        { nombre: 'MercadoLibre Chile', key: 'mercadolibre', dominio: '', prioridad: 1, tipo: 'ml' },
+                        { nombre: 'Búsqueda web Chile', key: 'generico', dominio: '', prioridad: 2, tipo: 'web' }
+                    ];
                 }
+                const cacheKey = sitios.map(s=>s.key||s.dominio||'generico');
+                _priceCache.delete(_cacheKey(desc, cacheKey)); // evitar resultados viejos
                 const encontrados = [];
                 let completados = 0;
                 const actualizarProgreso = (nombre, estadoSitio) => {
                     const base = 'Buscando ' + completados + '/' + sitios.length;
                     estado.textContent = nombre ? (base + ': ' + nombre + (estadoSitio ? ' — ' + estadoSitio : '')) : base;
                 };
-                const renderParcial = () => {
-                    const validos = encontrados.filter(x=>x.valor>0).sort((a,b)=>a.valor-b.valor);
-                    if(validos.length){
-                        contenedor.innerHTML = validos.map(r => `<div class="resultado-precio"><strong>${r.tienda}</strong> — $${formato(r.valor)} <small>(${r.fuente})</small></div>`).join('');
-                        const mejor = validos[0];
-                        mejorCostoEncontrado = mejor.valor;
-                        document.getElementById('mejorPrecio').value = '$' + formato(mejor.valor);
-                        document.getElementById('tiendaMejor').textContent = '✓ Mejor precio en ' + mejor.tienda + ': $' + formato(mejor.valor);
-                        recalcularVentaPorMargen();
-                    }
-                };
+                const renderParcial = () => { renderResultadosBusqueda(encontrados, desc, false, false, true); };
                 actualizarProgreso('', '');
                 for (const tienda of sitios) {
                     if (signal.aborted) break;
                     actualizarProgreso(tienda.nombre, 'consultando...');
                     try {
                         const timeoutMs = 7000;
-                        let tarea = tienda.dominio
-                            ? buscarTiendaConProxy(queryBusqueda, tienda.dominio, apiKey, timeoutMs)
-                            : buscarGenericoChile(queryBusqueda, apiKey, timeoutMs);
+                        let tarea;
+                        if (tienda.tipo === 'ml' || tienda.key === 'mercadolibre') {
+                            tarea = buscarMercadoLibre(queryBusqueda, apiKey, 15000);
+                        } else if (tienda.dominio) {
+                            tarea = buscarTiendaConProxy(queryBusqueda, tienda.dominio, apiKey, timeoutMs);
+                        } else {
+                            tarea = buscarGenericoChile(queryBusqueda, apiKey, timeoutMs);
+                        }
                         const val = await Promise.race([
                             tarea,
                             new Promise(res => setTimeout(() => res(0), 50000)),
@@ -1046,7 +1048,8 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         if (signal.aborted) break;
                         completados++;
                         if (val > 0) {
-                            encontrados.push({ tienda: tienda.nombre, key: tienda.key, valor: val, fuente: 'Búsqueda web' });
+                            const fuente = (tienda.tipo === 'ml' || tienda.key === 'mercadolibre') ? 'MercadoLibre (API pública)' : 'Búsqueda web';
+                            encontrados.push({ tienda: tienda.nombre, key: tienda.key, valor: val, fuente });
                             renderParcial();
                             actualizarProgreso(tienda.nombre, 'precio encontrado');
                         } else {
@@ -1085,26 +1088,56 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
             }
         }
 
-        function renderResultadosBusqueda(encontrados, desc, esEstimacion, desdeCache){
+        function seleccionarPrecioBusqueda(valor, tienda){
+            mejorCostoEncontrado = Number(valor)||0;
+            document.getElementById('mejorPrecio').value = '$' + formato(mejorCostoEncontrado);
+            document.getElementById('tiendaMejor').textContent = '✓ Precio seleccionado: ' + tienda + ' — $' + formato(mejorCostoEncontrado);
+            recalcularVentaPorMargen();
+            document.getElementById('estadoPrecio').textContent = 'Usando precio de ' + tienda + ': $' + formato(mejorCostoEncontrado);
+            const campo = document.getElementById('costoNeto');
+            if (campo) { campo.scrollIntoView({behavior:'smooth', block:'center'}); campo.focus(); }
+        }
+
+        function renderResultadosBusqueda(encontrados, desc, esEstimacion, desdeCache, parcial=false){
             const contenedor = document.getElementById('resultadosPrecios');
             const estado = document.getElementById('estadoPrecio');
             const validos = encontrados.filter(x => x.valor > 0).sort((a,b)=>a.valor-b.valor);
-            if (!validos.length) return;
-            contenedor.innerHTML = validos.map(r => `
-                <div class="resultado-precio${esEstimacion?' estimado':''}">
-                    <strong>${r.tienda}</strong> — $${formato(r.valor)} <small>(${r.fuente}${desdeCache?' · caché':''})</small>
-                </div>`).join('');
-            const mejor = validos[0];
-            mejorCostoEncontrado = mejor.valor;
-            document.getElementById('mejorPrecio').value = '$' + formato(mejor.valor);
-            guardarHistorialPrecio(desc, mejor.valor, mejor.tienda, esEstimacion);
-            document.getElementById('tiendaMejor').textContent = esEstimacion
-                ? '⚠️ Mejor costo estimado: $' + formato(mejor.valor)
-                : '✅ Mejor precio en ' + mejor.tienda + ': $' + formato(mejor.valor);
-            estado.textContent = (esEstimacion
-                ? 'Precio estimado internamente. Verifica disponibilidad antes de cotizar.'
-                : 'Mejor precio encontrado en ' + mejor.tienda + ' entre ' + validos.length + ' tienda(s).') + (desdeCache ? ' (desde caché 30 min)' : '');
+            if (!validos.length) {
+                if(!parcial) contenedor.innerHTML = '<p style="color:#d00;text-align:center">Sin resultados en tiendas. Intenta con más detalle.</p>';
+                return;
+            }
+            const min = validos[0];
+            const max = validos[validos.length-1];
+            mejorCostoEncontrado = min.valor;
+            document.getElementById('mejorPrecio').value = '$' + formato(min.valor);
             recalcularVentaPorMargen();
+            if(!parcial && !esEstimacion) guardarHistorialPrecio(desc, min.valor, min.tienda, esEstimacion);
+
+            const lista = validos.map(r => {
+                const isMin = r.valor===min.valor && r.tienda===min.tienda;
+                const isMax = r.valor===max.valor && r.tienda===max.tienda && validos.length>1;
+                const tag = isMin ? ' <span style="color:#16a34a;font-weight:700">[MÁS BAJO]</span>' : (isMax ? ' <span style="color:#dc2626;font-weight:700">[MÁS ALTO]</span>' : '');
+                return `<div class="resultado-precio${esEstimacion?' estimado':''}" style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+                    <div><strong>${r.tienda}</strong> — $${formato(r.valor)} <small>(${r.fuente}${desdeCache?' · caché':''})</small>${tag}</div>
+                    <button type="button" class="btn-mini" onclick="seleccionarPrecioBusqueda(${r.valor}, '${String(r.tienda).replace(/'/g,"\\'")}')">Usar este</button>
+                </div>`;
+            }).join('');
+
+            const acciones = (!esEstimacion && validos.length>1) ? `
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
+                    <button type="button" class="btn" style="background:#16a34a" onclick="seleccionarPrecioBusqueda(${min.valor}, '${String(min.tienda).replace(/'/g,"\\'")}')">Usar más bajo ($${formato(min.valor)})</button>
+                    <button type="button" class="btn" style="background:#dc2626" onclick="seleccionarPrecioBusqueda(${max.valor}, '${String(max.tienda).replace(/'/g,"\\'")}')">Usar más alto ($${formato(max.valor)})</button>
+                </div>` : '';
+
+            contenedor.innerHTML = lista + acciones;
+            document.getElementById('tiendaMejor').textContent = esEstimacion
+                ? '⚠️ Mejor costo estimado: $' + formato(min.valor)
+                : '✓ Más bajo: ' + min.tienda + ' $' + formato(min.valor) + (validos.length>1 ? ' | Más alto: ' + max.tienda + ' $' + formato(max.valor) : '');
+            if(!parcial){
+                estado.textContent = esEstimacion
+                    ? 'Precio estimado internamente. Verifica disponibilidad antes de cotizar.'
+                    : 'Encontrados ' + validos.length + ' precio(s). Selecciona el que quieras usar en el cotizador.' + (desdeCache ? ' (caché 30 min)' : '');
+            }
         }
 
         async function fetchViaBackend(targetUrl, timeoutMs=12000) {
