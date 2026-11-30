@@ -1370,43 +1370,34 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
             });
         }
 
-        async function buscarMercadoLibre(query, apiKey, timeoutMs=5000) {
+        async function buscarMercadoLibre(query, apiKey, timeoutMs=15000) {
+            const pickMin = (items) => {
+                const precios = (items||[]).map(r => Number(r.price||0)).filter(p => p > 300);
+                return precios.length ? Math.min(...precios) : 0;
+            };
+            const q = encodeURIComponent(query);
+            const apiUrl = `https://api.mercadolibre.com/sites/MLC/search?q=${q}&limit=10`;
+            // 1) Intento directo rápido (puede fallar por CORS, pero falla rápido)
             try {
-                let targetUrl = `https://api.mercadolibre.com/sites/MLC/search?q=${encodeURIComponent(query)}&limit=10`;
-                if (apiKey) {
-                    const res = await fetchWithTimeout(`https://api.scraperapi.com?api_key=${apiKey}&url=${encodeURIComponent(targetUrl)}`, {}, timeoutMs);
-                    if (res.ok) {
-                        const data = await res.json();
-                        let items = data.results || [];
-                        if (items.length > 0) {
-                            const precios = items.map(r => r.price).filter(p => p && p > 300);
-                            if (precios.length > 0) return Math.min(...precios);
-                        }
-                    }
-                    return 0;
-                }
-                // Sin API key del usuario: usar proxy interno del servidor (SCRAPER_API_KEY)
-                try {
-                    const content = await fetchViaBackend(targetUrl, 15000);
-                    const data = JSON.parse(content);
-                    let items = data.results || [];
-                    if (items.length > 0) {
-                        const precios = items.map(r => r.price).filter(p => p && p > 300);
-                        if (precios.length > 0) return Math.min(...precios);
-                    }
-                } catch(e) {
-                    // Fallback directo
-                    const res = await fetchWithTimeout(targetUrl, {}, timeoutMs);
-                    if (res.ok) {
-                        const data = await res.json();
-                        let items = data.results || [];
-                        if (items.length > 0) {
-                            const precios = items.map(r => r.price).filter(p => p && p > 300);
-                            if (precios.length > 0) return Math.min(...precios);
-                        }
-                    }
-                }
-            } catch(e) { console.warn('ML:', e.message); }
+                const r = await fetchWithTimeout(apiUrl, {}, Math.min(4000, timeoutMs));
+                if (r.ok) { const d = await r.json(); const v = pickMin(d.results); if (v) return v; }
+            } catch(_e) {}
+            // 2) Proxy interno (ScraperAPI)
+            try {
+                const content = await fetchViaBackend(apiUrl, Math.min(15000, timeoutMs));
+                const d = JSON.parse(content);
+                const v = pickMin(d.results);
+                if (v) return v;
+            } catch(_e) {}
+            // 3) Fallback: scraping de página de búsqueda ML
+            try {
+                const mlSearch = `https://listado.mercadolibre.cl/${encodeURIComponent(query.replace(/\s+/g,'-'))}`;
+                const v = await buscarTiendaConProxy(query, 'listado.mercadolibre.cl', apiKey, Math.min(12000, timeoutMs));
+                if (v) return v;
+                // intento genérico sobre mercadolibre.cl
+                const v2 = await buscarTiendaConProxy(query, 'www.mercadolibre.cl', apiKey, Math.min(12000, timeoutMs));
+                if (v2) return v2;
+            } catch(_e) {}
             return 0;
         }
 
