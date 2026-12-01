@@ -11,6 +11,49 @@ LOCK = threading.RLock()
 # SESSIONS persisted in DB
 ATTEMPTS = {}
 
+# --- Hybrid local agent jobs (Point 3) ---
+AGENT_JOBS = {}
+AGENT_JOBS_LOCK = threading.RLock()
+AGENT_JOB_TTL = 300  # 5 min
+
+def _agent_job_cleanup():
+    now = time.time()
+    with AGENT_JOBS_LOCK:
+        stale = [k for k,v in AGENT_JOBS.items() if now - v.get('created_at', now) > AGENT_JOB_TTL]
+        for k in stale:
+            AGENT_JOBS.pop(k, None)
+
+def _agent_job_create(payload, owner):
+    _agent_job_cleanup()
+    jid = uuid.uuid4().hex[:16]
+    job = {
+        'id': jid,
+        'owner': owner,
+        'status': 'pending',  # pending|done|error
+        'created_at': time.time(),
+        'updated_at': time.time(),
+        'payload': payload,
+        'result': None,
+    }
+    with AGENT_JOBS_LOCK:
+        AGENT_JOBS[jid] = job
+    return job
+
+def _agent_job_get(jid):
+    with AGENT_JOBS_LOCK:
+        j = AGENT_JOBS.get(jid)
+        return dict(j) if j else None
+
+def _agent_job_set_result(jid, result, status='done'):
+    with AGENT_JOBS_LOCK:
+        j = AGENT_JOBS.get(jid)
+        if not j:
+            return None
+        j['result'] = result
+        j['status'] = status
+        j['updated_at'] = time.time()
+        return dict(j)
+
 DATABASE_URL = os.environ.get('DATABASE_URL', '').strip()
 IS_PG = DATABASE_URL.startswith('postgres://') or DATABASE_URL.startswith('postgresql://')
 if DATABASE_URL.startswith('postgres://'):
@@ -246,7 +289,54 @@ class Handler(BaseHTTPRequestHandler):
                 if n > 5000000:
                     raise ValueError('Solicitud demasiado grande')
                 x = json.loads(self.rfile.read(n)) if n else {}
-                p = self.path
+                raw_path = self.path
+                from urllib.parse import urlsplit, parse_qs
+                _us = urlsplit(raw_path)
+                p = _us.path
+                qs = parse_qs(_us.query)
+
+                # --- Hybrid local agent jobs (Point 3) ---
+                if p == '/api/agent/jobs/pending' and self.command == 'GET':
+                    tok = (qs.get('token', [''])[0] or '').strip()
+                    expected = os.environ.get('LOCAL_AGENT_TOKEN', '').strip()
+                    if not expected or tok != expected:
+                        return self.respond({'detail': 'No autorizado'}, 401)
+                    _agent_job_cleanup()
+                    with AGENT_JOBS_LOCK:
+                        pending = [dict(j) for j in AGENT_JOBS.values() if j.get('status') == 'pending']
+                    pending.sort(key=lambda j: j.get('created_at', 0))
+                    return self.respond({'ok': True, 'jobs': pending[:20]})
+
+                if p.startswith('/api/agent/jobs/') and p.endswith('/result') and self.command == 'POST':
+                    jid = p.split('/')[4] if len(p.split('/')) >= 5 else ''
+                    tok = (self.headers.get('X-Agent-Token') or x.get('token') or '').strip()
+                    expected = os.environ.get('LOCAL_AGENT_TOKEN', '').strip()
+                    if not expected or tok != expected:
+                        return self.respond({'detail': 'No autorizado'}, 401)
+                    job = _agent_job_set_result(jid, x.get('result') or {}, status=x.get('status') or 'done')
+                    if not job:
+                        return self.respond({'detail': 'Job no encontrado'}, 404)
+                    return self.respond({'ok': True, 'job': {'id': job['id'], 'status': job['status']}})
+
+                if p.startswith('/api/agent/jobs/') and self.command == 'GET':
+                    jid = p.split('/')[4] if len(p.split('/')) >= 5 else ''
+                    job = _agent_job_get(jid)
+                    if not job:
+                        return self.respond({'detail': 'Job no encontrado'}, 404)
+                    return self.respond({'ok': True, 'job': {'id': job['id'], 'status': job['status'], 'result': job.get('result'), 'updated_at': job.get('updated_at')}})
+
+                if p == '/api/agent/jobs' and self.command == 'POST':
+                    u = self.get_user(c)
+                    if not u:
+                        return self.respond({'detail': 'No autenticado'}, 401)
+                    payload = x.get('payload') or {}
+                    # allow simple url/query shorthand
+                    if not payload:
+                        payload = {k: x.get(k) for k in ['url','query','sites','desc'] if x.get(k)}
+                    if not payload.get('url') and not payload.get('query') and not payload.get('sites'):
+                        return self.respond({'detail': 'Payload inválido'}, 400)
+                    job = _agent_job_create(payload, u['id'])
+                    return self.respond({'ok': True, 'job': {'id': job['id'], 'status': job['status']}})
 
                 def fail(msg):
                     raise ValueError(msg)
