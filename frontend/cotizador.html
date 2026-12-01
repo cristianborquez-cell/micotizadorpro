@@ -1014,14 +1014,20 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 let sitios = sitiosPre;
                 const esGenerico = esGenericoNac;
                 if (esGenerico) {
-                    sitios = [
+                    actualizarProgreso('', 'identificando top resultados web...');
+                    let topWeb = [];
+                    try { topWeb = await obtenerTopResultadosWeb(queryBusqueda, 5); } catch(_e) { topWeb = []; }
+                    const base = [
                         { nombre: 'MercadoLibre Chile', key: 'mercadolibre', dominio: '', prioridad: 1, tipo: 'ml' },
                         { nombre: 'Sodimac', key: 'sodimac', dominio: 'www.sodimac.cl', prioridad: 2, tipo: 'web' },
                         { nombre: 'Easy', key: 'easy', dominio: 'www.easy.cl', prioridad: 3, tipo: 'web' },
                         { nombre: 'Falabella', key: 'falabella', dominio: 'www.falabella.com', prioridad: 4, tipo: 'web' },
-                        { nombre: 'Paris', key: 'paris', dominio: 'www.paris.cl', prioridad: 5, tipo: 'web' },
-                        { nombre: 'Búsqueda web Chile', key: 'generico', dominio: '', prioridad: 6, tipo: 'web' }
+                        { nombre: 'Paris', key: 'paris', dominio: 'www.paris.cl', prioridad: 5, tipo: 'web' }
                     ];
+                    const seenDom = new Set(base.map(b=>b.dominio).filter(Boolean));
+                    topWeb.forEach(t=>{ if(!seenDom.has(t.dominio)) { seenDom.add(t.dominio); base.push({ nombre: t.nombre, key: t.key, dominio: t.dominio, prioridad: 6, tipo:'web' }); } });
+                    base.push({ nombre: 'Búsqueda web Chile', key: 'generico', dominio: '', prioridad: 9, tipo: 'web' });
+                    sitios = base;
                 }
                 const cacheKey = sitios.map(s=>s.key||s.dominio||'generico');
                 _priceCache.delete(_cacheKey(desc, cacheKey));
@@ -1462,7 +1468,47 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
             return 0;
         }
 
-        async function buscarGenericoChile(query, apiKey, timeoutMs=7000) {
+        
+        async function obtenerTopResultadosWeb(query, max=5) {
+            const q = encodeURIComponent((query||'').slice(0,80) + ' precio Chile comprar');
+            const urls = [
+                'https://www.google.com/search?q=' + q + '&hl=es-CL&gl=cl',
+                'https://duckduckgo.com/html/?q=' + q
+            ];
+            const encontrados = [];
+            const seen = new Set();
+            const pushUrl = (href, title='') => {
+                try {
+                    const u = new URL(href, 'https://www.google.com');
+                    if(!/^https?:$/.test(u.protocol)) return;
+                    const host = u.hostname.replace(/^www\./,'').toLowerCase();
+                    if(!host || host.includes('google.') || host.includes('duckduckgo.') || host.includes('youtube.') || host.includes('facebook.') || host.includes('instagram.')) return;
+                    const key = host;
+                    if(seen.has(key)) return;
+                    seen.add(key);
+                    encontrados.push({ nombre: host, key: 'top_'+host.replace(/[^a-z0-9]/g,'_'), dominio: host, prioridad: 0, tipo:'web', titulo:title||host, url: u.href });
+                } catch(_e){}
+            };
+            for (const searchUrl of urls) {
+                try {
+                    const html = await fetchViaBackend(searchUrl, 12000);
+                    const doc = new DOMParser().parseFromString(html, 'text/html');
+                    doc.querySelectorAll('a[href]').forEach(a=>{
+                        const href = a.getAttribute('href') || '';
+                        const text = (a.textContent||'').trim();
+                        if(href.startsWith('/url?q=')) {
+                            const real = decodeURIComponent(href.split('/url?q=')[1].split('&')[0]);
+                            pushUrl(real, text);
+                        } else if(/^https?:/i.test(href)) {
+                            pushUrl(href, text);
+                        }
+                    });
+                    if (encontrados.length >= max) break;
+                } catch(_e){}
+            }
+            return encontrados.slice(0, max);
+        }
+async function buscarGenericoChile(query, apiKey, timeoutMs=7000) {
             try {
                 const targetSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}+precio+Chile`;
                 const r = await buscarPrecioEnWorker(targetSearchUrl, 45000);
