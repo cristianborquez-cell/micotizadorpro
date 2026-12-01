@@ -1037,12 +1037,18 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                     let box = document.getElementById('agenteBloqueoMsg');
                     if(!mensajesAgente.length){ if(box) box.innerHTML=''; return; }
                     if(!box){ box = document.createElement('div'); box.id='agenteBloqueoMsg'; contenedor.parentNode.insertBefore(box, contenedor.nextSibling); }
-                    box.innerHTML = mensajesAgente.map(m=>`<div style="margin:8px 0;padding:10px 12px;border-radius:10px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412"><strong>🤖 Agente Cotizador:</strong> ${m}</div>`).join('');
+                    box.innerHTML = mensajesAgente.map(m=>{
+                        const link = m.url ? ` <a href="${m.url}" target="_blank" rel="noopener" style="color:#b45309;font-weight:700;text-decoration:underline">Abrir sitio</a>` : '';
+                        return `<div style="margin:8px 0;padding:12px 14px;border-radius:12px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;line-height:1.45">
+                            <div><strong>🤖 Agente Cotizador:</strong> ${m.msg}</div>
+                            <div style="margin-top:6px;font-size:.95em">Puedo ayudarte a continuar: revisa el precio en el sitio y escríbelo manualmente en "Precio Venta".${link}</div>
+                        </div>`;
+                    }).join('');
                 };
                 const pushResultado = (tienda, raw) => {
                     const obj = (raw && typeof raw === 'object') ? raw : {valor:Number(raw)||0, min:Number(raw)||0, med:Number(raw)||0, max:Number(raw)||0};
                     const valor = Number(obj.valor)||0;
-                    if (obj.blocked && obj.agent_message && !mensajesAgente.includes(obj.agent_message)) { mensajesAgente.push(obj.agent_message + ' ('+tienda.nombre+')'); renderMensajesAgente(); }
+                    if (obj.blocked && obj.agent_message) { const key=obj.agent_message+'|'+(obj.url||'')+'|'+tienda.nombre; if(!mensajesAgente.some(x=>x.key===key)){ mensajesAgente.push({key,msg:obj.agent_message+' ('+tienda.nombre+')', url:obj.url||'', tienda:tienda.nombre}); renderMensajesAgente(); } }
                     if (valor > 0 && !encontrados.some(e => e.tienda === tienda.nombre && e.valor === valor)) {
                         const fuente = (tienda.tipo === 'ml' || tienda.key === 'mercadolibre') ? 'MercadoLibre (API pública)' : 'Búsqueda web';
                         encontrados.push({ tienda: tienda.nombre, key: tienda.key, valor, min:Number(obj.min)||valor, med:Number(obj.med)||valor, max:Number(obj.max)||valor, fuente });
@@ -1066,7 +1072,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         completados++;
                         const objv = (val && typeof val==='object') ? val : {valor:Number(val)||0};
                         const _vv = Number(objv.valor)||0;
-                        if (objv.blocked && objv.agent_message && !mensajesAgente.includes(objv.agent_message)) { mensajesAgente.push(objv.agent_message + ' ('+tienda.nombre+')'); renderMensajesAgente(); }
+                        if (objv.blocked && objv.agent_message) { const key=objv.agent_message+'|'+(objv.url||'')+'|'+tienda.nombre; if(!mensajesAgente.some(x=>x.key===key)){ mensajesAgente.push({key,msg:objv.agent_message+' ('+tienda.nombre+')', url:objv.url||'', tienda:tienda.nombre}); renderMensajesAgente(); } }
                         if (_vv > 0) { pushResultado(tienda, objv); actualizarProgreso(tienda.nombre, 'precio encontrado'); }
                         else actualizarProgreso(tienda.nombre, objv.blocked ? 'bloqueado/captcha' : 'sin precio real');
                     } catch(e) { if (!signal.aborted) { completados++; actualizarProgreso(tienda.nombre, 'error'); } }
@@ -1343,7 +1349,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         async function fetchHtml(url){
                             const r = await fetch(endpoint, {method:'POST', headers:{'Content-Type':'application/json', ...(token?{'Authorization':'Bearer '+token}:{})}, body:JSON.stringify({url}), signal:ctrl.signal});
                             const d = await r.json().catch(()=>({}));
-                            if(d && d.blocked){ const e=new Error(d.agent_message||d.detail||'Bloqueado por el sitio'); e.blocked=true; throw e; }
+                            if(d && d.blocked){ const e=new Error(d.agent_message||d.detail||'Bloqueado por el sitio'); e.blocked=true; e.url=d.url||url; throw e; }
                             return (d && d.content) ? String(d.content) : '';
                         }
                         function decodeDDG(href){
@@ -1402,7 +1408,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                             const pr=pickBest(candidates); self.postMessage({ok:true, valor:pr.valor||0, min:pr.min||0, med:pr.med||0, max:pr.max||0});
                         } catch(err) {
                             clearTimeout(t);
-                            self.postMessage({ok:false, valor:0, blocked: !!(err&&err.blocked), agent_message: (err&&err.blocked)?(err.message||'Bloqueado') : ''});
+                            self.postMessage({ok:false, valor:0, blocked: !!(err&&err.blocked), agent_message: (err&&err.blocked)?(err.message||'Bloqueado') : '', url: (err&&err.url)||''});
                         }
                     };`;
                 let w;
@@ -1410,7 +1416,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                     const blob = new Blob([code], {type:'application/javascript'});
                     w = new Worker(URL.createObjectURL(blob));
                 } catch(e) { clearTimeout(timer); return resolve(0); }
-                w.onmessage = (e) => { clearTimeout(timer); const d=e.data||{}; done({valor:d.valor||0,min:d.min||0,med:d.med||0,max:d.max||0, blocked:!!d.blocked, agent_message:d.agent_message||''}); };
+                w.onmessage = (e) => { clearTimeout(timer); const d=e.data||{}; done({valor:d.valor||0,min:d.min||0,med:d.med||0,max:d.max||0, blocked:!!d.blocked, agent_message:d.agent_message||'', url:d.url||''}); };
                 w.onerror = () => { clearTimeout(timer); done({valor:0,min:0,med:0,max:0}); };
                 w.postMessage({targetSearchUrl, token, timeoutMs: Math.max(5000, timeoutMs-1000), endpoint});
             });
