@@ -622,7 +622,46 @@ ID usuario: {row_get(u,'id')}
                         prices = []
                         def addv(raw, w=1):
                             try:
-                                v = int(str(raw).replace('.','').replace(',','').replace(' ','').replace('
+                                v = int(str(raw).replace('.', '').replace(',', '').replace(' ', '').replace('$', ''))
+                            except Exception:
+                                return
+                            if 1000 <= v <= 50000000:
+                                prices.append((v, w))
+                        for rx in [
+                            r'"price"\s*:\s*"?([0-9][0-9.,]{3,})"?',
+                            r'"(?:lowPrice|highPrice|offerPrice|salePrice|currentPrice)"\s*:\s*"?([0-9][0-9.,]{3,})"?',
+                            r'data-(?:price|precio|product-price|sale-price|normal-price|internet-price)[="\']\s*"?([0-9][0-9.,]{3,})"?',
+                            r'itemprop=["\']price["\'][^>]*content=["\']([0-9][0-9.,]{3,})["\']',
+                            r'content=["\']([0-9][0-9.,]{3,})["\'][^>]*itemprop=["\']price["\']',
+                        ]:
+                            for m in re.finditer(rx, text, re.I):
+                                addv(m.group(1), 3)
+                        for m in re.finditer(r'(?:\$|CLP)\s*([0-9]{1,3}(?:[.\s][0-9]{3})+|[0-9]{4,9})', text, re.I):
+                            addv(m.group(1), 2)
+                        for m in re.finditer(r'(?:precio|valor|price|oferta|internet|transferencia)[^0-9]{0,30}([0-9]{1,3}(?:[.\s][0-9]{3})+|[0-9]{5,9})', text, re.I):
+                            addv(m.group(1), 2)
+                        if not prices:
+                            for m in re.finditer(r'([0-9]{1,3}(?:\.[0-9]{3}){1,3})', text):
+                                addv(m.group(1), 1)
+                        vals = sorted(set(v for v, w in prices))
+                        if not vals:
+                            return {'valor': 0, 'min': 0, 'med': 0, 'max': 0, 'candidatos': []}
+                        if len(vals) >= 4:
+                            q1 = vals[len(vals) // 4]
+                            q3 = vals[(len(vals) * 3) // 4]
+                            iqr = max(q3 - q1, 1)
+                            lo, hi = max(1000, q1 - int(1.5 * iqr)), q3 + int(1.5 * iqr)
+                            filt = [v for v in vals if lo <= v <= hi]
+                            if filt:
+                                vals = filt
+                        minv, maxv = vals[0], vals[-1]
+                        medv = vals[len(vals) // 2]
+                        freq = {}
+                        for v, w in prices:
+                            if minv <= v <= maxv:
+                                freq[v] = freq.get(v, 0) + w
+                        best = max(freq.items(), key=lambda kv: (kv[1], -abs(kv[0] - medv)))[0] if freq else medv
+                        return {'valor': best, 'min': minv, 'med': medv, 'max': maxv, 'candidatos': vals[:20]}
                     try:
                         content = _custom_scrape_agent(target, timeout=6)
                         stats = _extract_prices_agent(content, query)
