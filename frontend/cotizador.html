@@ -1093,12 +1093,20 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                             ? buscarTiendaConProxy(queryBusqueda, tienda.dominio, apiKey, timeoutMs)
                             : buscarGenericoChile(queryBusqueda, apiKey, timeoutMs);
                         const raceMs = esGenerico ? 30000 : 45000;
-                        const val = await Promise.race([
-                            tarea,
+                        let _tareaRes = null;
+                        const _tareaWrap = Promise.resolve(tarea).then(v=>{_tareaRes=v; return v;}).catch(e=>{_tareaRes=0; return 0;});
+                        let val = await Promise.race([
+                            _tareaWrap,
                             new Promise(res => setTimeout(() => res(0), raceMs)),
                             new Promise(res => { if (signal.aborted) return res(0); signal.addEventListener('abort', () => res(0), { once: true }); })
                         ]);
                         if (signal.aborted) return;
+                        if ((!val || (typeof val==='object' && !val.valor && !val.agent_message) || (typeof val==='number' && val===0)) && !_tareaRes) {
+                            await Promise.race([_tareaWrap, new Promise(r=>setTimeout(()=>r(0), 3000))]);
+                        }
+                        if ((!val || (typeof val==='number' && val===0) || (typeof val==='object' && !val.valor)) && _tareaRes && typeof _tareaRes==='object') {
+                            val = _tareaRes;
+                        }
                         completados++;
                         const objv = (val && typeof val==='object') ? val : {valor:Number(val)||0};
                         const _vv = Number(objv.valor)||0;
