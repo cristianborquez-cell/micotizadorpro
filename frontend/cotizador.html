@@ -1092,7 +1092,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         let tarea = tienda.dominio
                             ? buscarTiendaConProxy(queryBusqueda, tienda.dominio, apiKey, timeoutMs)
                             : buscarGenericoChile(queryBusqueda, apiKey, timeoutMs);
-                        const raceMs = esGenerico ? 25000 : 35000;
+                        const raceMs = esGenerico ? 30000 : 45000;
                         const val = await Promise.race([
                             tarea,
                             new Promise(res => setTimeout(() => res(0), raceMs)),
@@ -1466,20 +1466,18 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 const qPlus = encodeURIComponent(query).replace(/%20/g,'+');
                 const urlsIntento = [
                     `https://www.${dominio}/buscar?q=${qEnc}`,
-                    `https://www.${dominio}/search?q=${qEnc}`,
-                    `https://www.${dominio}/catalogsearch/result/?q=${qEnc}`,
                 ];
                 let lastBlocked = null;
                 let lastMsg = '';
                 let lastUrl = `https://www.${dominio}/buscar?q=${qEnc}`;
                 for (const u of urlsIntento) {
-                    const agent = await buscarConAgenteInterno(u, query, 15000);
+                    const agent = await buscarConAgenteInterno(u, query, 16000);
                     if (agent && agent.valor > 0) return agent;
                     if (agent && agent.blocked) { lastBlocked = agent; lastMsg = agent.agent_message||lastMsg; lastUrl = agent.url||u; }
                     else if (agent && agent.agent_message) { lastMsg = agent.agent_message; lastUrl = agent.url||u; }
                 }
                 const targetSearchUrl = `https://duckduckgo.com/html/?q=site:${dominio}+${qPlus}+precio+Chile`;
-                const agent2 = await buscarConAgenteInterno(targetSearchUrl, query, 15000);
+                const agent2 = await buscarConAgenteInterno(targetSearchUrl, query, 16000);
                 if (agent2 && (agent2.valor > 0 || agent2.blocked)) return agent2;
                 if (agent2 && agent2.agent_message) { lastMsg = agent2.agent_message; lastUrl = agent2.url||targetSearchUrl; }
                 if (lastBlocked) return lastBlocked;
@@ -1556,7 +1554,7 @@ async function obtenerTopResultadosWeb(query, max=5) {
 async function buscarGenericoChile(query, apiKey, timeoutMs=7000) {
             try {
                 const targetSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}+precio+Chile`;
-                const agent = await buscarConAgenteInterno(targetSearchUrl, query, 12000);
+                const agent = await buscarConAgenteInterno(targetSearchUrl, query, 16000);
                 if (agent && (agent.valor > 0 || agent.blocked)) return agent;
                 const r = await buscarPrecioEnWorker(targetSearchUrl, 45000);
                 const vv = (r && typeof r==="object") ? (r.valor||0) : (Number(r)||0);
