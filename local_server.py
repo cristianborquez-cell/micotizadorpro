@@ -602,7 +602,6 @@ ID usuario: {row_get(u,'id')}
                                 with _ur.urlopen(req, timeout=timeout) as resp:
                                     raw = resp.read(2_000_000)
                                     enc = (resp.headers.get('Content-Encoding') or '').lower()
-                                    ctype = (resp.headers.get('Content-Type') or '').lower()
                                 try:
                                     if 'gzip' in enc:
                                         raw = gzip.decompress(raw)
@@ -611,18 +610,68 @@ ID usuario: {row_get(u,'id')}
                                 except Exception:
                                     pass
                                 content = raw.decode('utf-8', errors='replace')
-                                return content, ctype
+                                return content
                             except Exception as e:
                                 last_err = e
                         raise last_err or Exception('fetch failed')
+
+                    # Opción 1: gratuito directo
                     try:
-                        content, ctype = _direct_fetch(target, timeout=15)
-                        # If we got a tiny/blocked page, report clearly
-                        if not content or len(content.strip()) < 20:
-                            return self.respond({'detail':'Respuesta vacía del sitio'}, 502)
-                        return self.respond({'ok':True,'content':content[:300_000]})
+                        content = _direct_fetch(target, timeout=15)
+                        if content and len(content.strip()) >= 20:
+                            return self.respond({'ok':True,'content':content[:300_000], 'source':'free'})
                     except Exception as e:
-                        return self.respond({'detail':'Error fetch: ' + str(e)[:200]}, 502)
+                        free_err = str(e)[:200]
+                    else:
+                        free_err = 'empty'
+
+                    # Opción 2: proxy/fetch alternativo gratuito configurable (si el usuario lo define)
+                    alt_url_tpl = (os.environ.get('SCRAPER_PROXY_URL') or '').strip()
+                    if alt_url_tpl:
+                        try:
+                            alt_url = alt_url_tpl.replace('{url}', _up.quote(target, safe=''))
+                            if '{url}' not in alt_url_tpl:
+                                alt_url = alt_url_tpl + ('&' if '?' in alt_url_tpl else '?') + 'url=' + _up.quote(target, safe='')
+                            req = _ur.Request(alt_url, headers={'User-Agent':'CotizadorPro/1.0'})
+                            with _ur.urlopen(req, timeout=20) as resp:
+                                raw = resp.read(2_000_000)
+                                enc = (resp.headers.get('Content-Encoding') or '').lower()
+                            try:
+                                if 'gzip' in enc: raw = gzip.decompress(raw)
+                                elif 'deflate' in enc: raw = zlib.decompress(raw)
+                            except Exception: pass
+                            content = raw.decode('utf-8', errors='replace')
+                            if content and len(content.strip()) >= 20:
+                                return self.respond({'ok':True,'content':content[:300_000], 'source':'proxy_alt'})
+                        except Exception as e:
+                            free_err = (free_err or 'sin respuesta') + ' | alt:' + str(e)[:80]
+
+                    # Opción 3 (híbrido): si hay SCRAPER_API_KEY, reintentar con proveedor opcional
+                    api_key = (os.environ.get('SCRAPER_API_KEY') or '').strip()
+                    if api_key:
+                        try:
+                            plain = target.endswith('.json') or 'api.mercadolibre.com' in target or 'duckduckgo.com' in target or 'google.com/search' in target or 'bing.com/search' in target
+                            if plain:
+                                fetch_url = 'https://api.scraperapi.com?api_key=' + _up.quote(api_key, safe='') + '&url=' + _up.quote(target, safe='')
+                                scrape_timeout = 15
+                            else:
+                                fetch_url = 'https://api.scraperapi.com?api_key=' + _up.quote(api_key, safe='') + '&render=true&country_code=cl&device_type=desktop&url=' + _up.quote(target, safe='')
+                                scrape_timeout = 25
+                            req = _ur.Request(fetch_url, headers={'User-Agent':'CotizadorPro/1.0'})
+                            with _ur.urlopen(req, timeout=scrape_timeout) as resp:
+                                raw = resp.read(2_000_000)
+                            try:
+                                enc = (resp.headers.get('Content-Encoding') or '').lower()
+                                if 'gzip' in enc: raw = gzip.decompress(raw)
+                                elif 'deflate' in enc: raw = zlib.decompress(raw)
+                            except Exception: pass
+                            content = raw.decode('utf-8', errors='replace')
+                            if content and len(content.strip()) >= 20:
+                                return self.respond({'ok':True,'content':content[:300_000], 'source':'scraperapi'})
+                        except Exception as e:
+                            return self.respond({'detail':'Error fetch gratuito: ' + (free_err or 'sin respuesta') + ' | Error proveedor opcional: ' + str(e)[:120]}, 502)
+
+                    return self.respond({'detail':'Error fetch (gratis): ' + (free_err or 'sin respuesta')}, 502)
                 if p == '/api/send-email':
                     to_addr = (x.get('to') or '').strip()
                     subject = (x.get('subject') or 'Cotización').strip()[:200]
