@@ -1460,7 +1460,12 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
 
         async function buscarTiendaConProxy(query, dominio, apiKey, timeoutMs=5000) {
             try {
+                const directUrl = `https://www.${dominio}/`;
+                const agent = await buscarConAgenteInterno(directUrl, query, 12000);
+                if (agent && (agent.valor > 0 || agent.blocked)) return agent;
                 const targetSearchUrl = `https://www.google.com/search?q=site:${dominio}+${encodeURIComponent(query)}+precio+Chile`;
+                const agent2 = await buscarConAgenteInterno(targetSearchUrl, query, 12000);
+                if (agent2 && (agent2.valor > 0 || agent2.blocked)) return agent2;
                 const r = await buscarPrecioEnWorker(targetSearchUrl, 45000);
                 const vv = (r && typeof r==="object") ? (r.valor||0) : (Number(r)||0);
                 if (vv > 0) return (typeof r==="object" ? r : {valor:vv,min:vv,med:vv,max:vv});
@@ -1469,7 +1474,28 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
         }
 
         
-        async function obtenerTopResultadosWeb(query, max=5) {
+        
+        async function buscarConAgenteInterno(targetUrl, query, timeoutMs=15000) {
+            try {
+                const token = sessionStorage.getItem('cotizador_token');
+                const r = await fetchWithTimeout('/api/agent/scrape', {
+                    method: 'POST',
+                    headers: {'Content-Type':'application/json', ...(token ? {'Authorization':'Bearer '+token} : {})},
+                    body: JSON.stringify({url: targetUrl, query: query || ''})
+                }, timeoutMs);
+                const d = await r.json().catch(()=>({}));
+                if (d && d.blocked) return { valor:0,min:0,med:0,max:0, blocked:true, agent_message:d.agent_message||'', url:d.url||targetUrl };
+                if (d && d.ok && d.stats) {
+                    const st = d.stats;
+                    const v = Number(st.valor)||0;
+                    return { valor:v, min:Number(st.min)||v, med:Number(st.med)||v, max:Number(st.max)||v, blocked:false, agent_message:d.agent_message||'', url:d.url||targetUrl };
+                }
+                return { valor:0,min:0,med:0,max:0, blocked:false, agent_message:'', url:targetUrl };
+            } catch(e) {
+                return { valor:0,min:0,med:0,max:0, blocked:false, agent_message:'', url:targetUrl };
+            }
+        }
+async function obtenerTopResultadosWeb(query, max=5) {
             const q = encodeURIComponent((query||'').slice(0,80) + ' precio Chile comprar');
             const urls = [
                 'https://www.google.com/search?q=' + q + '&hl=es-CL&gl=cl',
@@ -1511,12 +1537,15 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
 async function buscarGenericoChile(query, apiKey, timeoutMs=7000) {
             try {
                 const targetSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}+precio+Chile`;
+                const agent = await buscarConAgenteInterno(targetSearchUrl, query, 12000);
+                if (agent && (agent.valor > 0 || agent.blocked)) return agent;
                 const r = await buscarPrecioEnWorker(targetSearchUrl, 45000);
                 const vv = (r && typeof r==="object") ? (r.valor||0) : (Number(r)||0);
                 if (vv > 0) return (typeof r==="object" ? r : {valor:vv,min:vv,med:vv,max:vv});
             } catch(e) { console.warn('Genérico:', e.message); }
             return 0;
         }
+
         function estimarPrecioPorAlgoritmo(query) {
             const q = query.toLowerCase();
             // Fotovoltaica / energía
