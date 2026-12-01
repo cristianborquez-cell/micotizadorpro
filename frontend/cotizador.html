@@ -991,6 +991,21 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
             let watchdog = null;
             let watchdogIv = null;
             const startedAt = Date.now();
+            let timedOut = false;
+            const _agentRef = { render: null, getMsgs: null, getSitios: null };
+            const renderFallbackSitios = () => {
+                try {
+                    let sitios = []; try { sitios = (_agentRef.getSitios ? _agentRef.getSitios() : []) || []; } catch(_e){}
+                    let box = document.getElementById('agenteBloqueoMsg');
+                    if(!box){ box = document.createElement('div'); box.id='agenteBloqueoMsg'; contenedor.parentNode.insertBefore(box, contenedor.nextSibling); }
+                    const existing = box.innerHTML || '';
+                    const cards = sitios.filter(t=>t && t.dominio).map(t=>{
+                        const u = 'https://www.'+t.dominio+'/buscar?q='+encodeURIComponent(document.getElementById('descripcion').value||'');
+                        return '<div style="margin:8px 0;padding:12px 14px;border-radius:12px;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a;line-height:1.45"><strong>🤖 Agente Cotizador:</strong> No pude extraer precio automático de <b>'+t.nombre+'</b>. <a href="'+u+'" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:700;text-decoration:underline">Abrir sitio</a><div style="margin-top:6px;font-size:.95em">Puedes revisar el precio en el sitio y cargarlo manualmente en "Precio Venta".</div></div>';
+                    }).join('');
+                    if(cards && !existing.includes('Abrir sitio')) box.innerHTML = existing + cards;
+                } catch(_e){}
+            };
             const finalizarUI = (msg) => {
                 if (watchdog) { clearTimeout(watchdog); watchdog = null; }
                 if (watchdogIv) { clearInterval(watchdogIv); watchdogIv = null; }
@@ -1001,7 +1016,12 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 if (msg) estado.textContent = msg;
             };
             const forceTimeout = () => {
-                if (_busquedaAbort === ctrl) { try { ctrl.abort(); } catch(_){} finalizarUI('Búsqueda cancelada por tiempo. Intenta de nuevo.'); }
+                if (_busquedaAbort === ctrl) {
+                    timedOut = true;
+                    try { if (_agentRef.render) _agentRef.render(); } catch(_e){}
+                    renderFallbackSitios();
+                    finalizarUI('Búsqueda cancelada por tiempo. Revisa los mensajes del agente y enlaces para consultar manualmente.');
+                }
             };
             const sitiosPre = obtenerSitiosBusqueda();
             const esGenericoNac = sitiosPre.length === 1 && !sitiosPre[0].dominio;
@@ -1051,6 +1071,9 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         </div>`;
                     }).join('');
                 };
+                _agentRef.render = renderMensajesAgente;
+                _agentRef.getMsgs = () => mensajesAgente;
+                _agentRef.getSitios = () => (typeof sitios!=='undefined'?sitios:[]);
                 const pushResultado = (tienda, raw) => {
                     const obj = (raw && typeof raw === 'object') ? raw : {valor:Number(raw)||0, min:Number(raw)||0, med:Number(raw)||0, max:Number(raw)||0};
                     const valor = Number(obj.valor)||0;
@@ -1126,9 +1149,10 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         renderResultadosBusqueda(encontrados, desc, false, false);
                         finalizarUI('Búsqueda cancelada por tiempo. Se muestran resultados parciales.');
                     } else {
-                        contenedor.innerHTML = '<p style="color:#d00;text-align:center">Búsqueda cancelada por tiempo sin resultados. Intenta con una descripción más específica o agrega sitios.</p>';
+                        contenedor.innerHTML = '<p style="color:#d00;text-align:center">Búsqueda cancelada por tiempo sin resultados. Revisa los enlaces del agente para consultar manualmente.</p>';
                         if (typeof renderMensajesAgente==='function') renderMensajesAgente();
-                        finalizarUI('Búsqueda cancelada por tiempo sin resultados.');
+                        renderFallbackSitios();
+                        finalizarUI('Búsqueda cancelada por tiempo. Revisa los enlaces del agente.');
                     }
                     return;
                 }
