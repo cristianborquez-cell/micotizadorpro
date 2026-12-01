@@ -598,7 +598,11 @@ ID usuario: {row_get(u,'id')}
                     if any(h in target for h in direct_hosts):
                         try:
                             import urllib.request as _ur
-                            req = _ur.Request(target, headers={'User-Agent':'CotizadorPro/1.0','Accept':'application/json,text/plain,*/*'})
+                            req = _ur.Request(target, headers={
+                                'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+                                'Accept':'application/json,text/plain,*/*',
+                                'Accept-Language':'es-CL,es;q=0.9,en;q=0.8'
+                            })
                             with _ur.urlopen(req, timeout=10) as resp:
                                 raw = resp.read(2_000_000)
                             content = raw.decode('utf-8', errors='replace')
