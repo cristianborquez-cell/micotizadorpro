@@ -1047,6 +1047,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 const apiKey = '';
                 const queryBusqueda = enriquecerQuery(desc);
                 let sitios = sitiosPre;
+                let completados = 0;
                 const esGenerico = esGenericoNac;
                 if (esGenerico) {
                     actualizarProgreso('', 'identificando top resultados web...');
@@ -1067,7 +1068,6 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 const cacheKey = sitios.map(s=>s.key||s.dominio||'generico');
                 _priceCache.delete(_cacheKey(desc, cacheKey));
                 const encontrados = [];
-                let completados = 0;
                 function actualizarProgreso(nombre, estadoSitio) { markProgress();
                     const base = 'Buscando ' + completados + '/' + sitios.length;
                     estado.textContent = nombre ? (base + ': ' + nombre + (estadoSitio ? ' — ' + estadoSitio : '')) : base;
