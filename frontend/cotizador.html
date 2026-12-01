@@ -980,7 +980,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
             document.getElementById('mejorPrecio').value = '$0';
             document.getElementById('tiendaMejor').textContent = '';
             document.getElementById('errorPrecioProducto').classList.remove('visible');
-            contenedor.innerHTML = '<p style="color:#888;text-align:center">Consultando fuentes (resultados progresivos)...</p>';
+            contenedor.innerHTML = '<p style="color:#888;text-align:center">Consultando fuentes (resultados progresivos)...</p>'; const ab=document.getElementById('agenteBloqueoMsg'); if(ab) ab.innerHTML='';
             estado.textContent = 'Iniciando búsqueda...';
             const ctrl = new AbortController();
             _busquedaAbort = ctrl;
@@ -1031,10 +1031,18 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                     const base = 'Buscando ' + completados + '/' + sitios.length;
                     estado.textContent = nombre ? (base + ': ' + nombre + (estadoSitio ? ' — ' + estadoSitio : '')) : base;
                 };
-                const renderParcial = () => { renderResultadosBusqueda(encontrados, desc, false, false, true); };
+                const mensajesAgente = [];
+                const renderParcial = () => { renderResultadosBusqueda(encontrados, desc, false, false, true); renderMensajesAgente(); };
+                const renderMensajesAgente = () => {
+                    let box = document.getElementById('agenteBloqueoMsg');
+                    if(!mensajesAgente.length){ if(box) box.innerHTML=''; return; }
+                    if(!box){ box = document.createElement('div'); box.id='agenteBloqueoMsg'; contenedor.parentNode.insertBefore(box, contenedor.nextSibling); }
+                    box.innerHTML = mensajesAgente.map(m=>`<div style="margin:8px 0;padding:10px 12px;border-radius:10px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412"><strong>🤖 Agente Cotizador:</strong> ${m}</div>`).join('');
+                };
                 const pushResultado = (tienda, raw) => {
                     const obj = (raw && typeof raw === 'object') ? raw : {valor:Number(raw)||0, min:Number(raw)||0, med:Number(raw)||0, max:Number(raw)||0};
                     const valor = Number(obj.valor)||0;
+                    if (obj.blocked && obj.agent_message && !mensajesAgente.includes(obj.agent_message)) { mensajesAgente.push(obj.agent_message + ' ('+tienda.nombre+')'); renderMensajesAgente(); }
                     if (valor > 0 && !encontrados.some(e => e.tienda === tienda.nombre && e.valor === valor)) {
                         const fuente = (tienda.tipo === 'ml' || tienda.key === 'mercadolibre') ? 'MercadoLibre (API pública)' : 'Búsqueda web';
                         encontrados.push({ tienda: tienda.nombre, key: tienda.key, valor, min:Number(obj.min)||valor, med:Number(obj.med)||valor, max:Number(obj.max)||valor, fuente });
@@ -1056,9 +1064,11 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         ]);
                         if (signal.aborted) return;
                         completados++;
-                        const _vv = (val && typeof val==='object') ? (val.valor||0) : (Number(val)||0);
-                        if (_vv > 0) { pushResultado(tienda, val); actualizarProgreso(tienda.nombre, 'precio encontrado'); }
-                        else actualizarProgreso(tienda.nombre, 'sin precio real');
+                        const objv = (val && typeof val==='object') ? val : {valor:Number(val)||0};
+                        const _vv = Number(objv.valor)||0;
+                        if (objv.blocked && objv.agent_message && !mensajesAgente.includes(objv.agent_message)) { mensajesAgente.push(objv.agent_message + ' ('+tienda.nombre+')'); renderMensajesAgente(); }
+                        if (_vv > 0) { pushResultado(tienda, objv); actualizarProgreso(tienda.nombre, 'precio encontrado'); }
+                        else actualizarProgreso(tienda.nombre, objv.blocked ? 'bloqueado/captcha' : 'sin precio real');
                     } catch(e) { if (!signal.aborted) { completados++; actualizarProgreso(tienda.nombre, 'error'); } }
                 });
 
@@ -1200,6 +1210,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 body: JSON.stringify({url: targetUrl})
             }, timeoutMs);
             const d = await Promise.race([r.json().catch(()=>({})), new Promise(res => setTimeout(()=>res({detail:'timeout'}), 10000))]);
+            if (d && d.blocked) { const err = new Error(d.agent_message || d.detail || 'Sitio bloqueado'); err.blocked = true; throw err; }
             if (!r.ok) throw new Error(d.detail || 'Error scraper interno');
             return d.content || '';
         }
@@ -1332,6 +1343,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         async function fetchHtml(url){
                             const r = await fetch(endpoint, {method:'POST', headers:{'Content-Type':'application/json', ...(token?{'Authorization':'Bearer '+token}:{})}, body:JSON.stringify({url}), signal:ctrl.signal});
                             const d = await r.json().catch(()=>({}));
+                            if(d && d.blocked){ const e=new Error(d.agent_message||d.detail||'Bloqueado por el sitio'); e.blocked=true; throw e; }
                             return (d && d.content) ? String(d.content) : '';
                         }
                         function decodeDDG(href){
@@ -1390,7 +1402,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                             const pr=pickBest(candidates); self.postMessage({ok:true, valor:pr.valor||0, min:pr.min||0, med:pr.med||0, max:pr.max||0});
                         } catch(err) {
                             clearTimeout(t);
-                            self.postMessage({ok:false, valor:0});
+                            self.postMessage({ok:false, valor:0, blocked: !!(err&&err.blocked), agent_message: (err&&err.blocked)?(err.message||'Bloqueado') : ''});
                         }
                     };`;
                 let w;
@@ -1398,7 +1410,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                     const blob = new Blob([code], {type:'application/javascript'});
                     w = new Worker(URL.createObjectURL(blob));
                 } catch(e) { clearTimeout(timer); return resolve(0); }
-                w.onmessage = (e) => { clearTimeout(timer); const d=e.data||{}; done({valor:d.valor||0,min:d.min||0,med:d.med||0,max:d.max||0}); };
+                w.onmessage = (e) => { clearTimeout(timer); const d=e.data||{}; done({valor:d.valor||0,min:d.min||0,med:d.med||0,max:d.max||0, blocked:!!d.blocked, agent_message:d.agent_message||''}); };
                 w.onerror = () => { clearTimeout(timer); done({valor:0,min:0,med:0,max:0}); };
                 w.postMessage({targetSearchUrl, token, timeoutMs: Math.max(5000, timeoutMs-1000), endpoint});
             });
