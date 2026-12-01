@@ -624,7 +624,7 @@ ID usuario: {row_get(u,'id')}
                             try:
                                 v = int(str(raw).replace('.','').replace(',','').replace(' ','').replace('
                     try:
-                        content = _custom_scrape_agent(target, timeout=10)
+                        content = _custom_scrape_agent(target, timeout=6)
                         stats = _extract_prices_agent(content, query)
                         if stats['valor'] == 0 and query:
                             try:
