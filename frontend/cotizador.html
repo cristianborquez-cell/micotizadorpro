@@ -1078,7 +1078,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         completados++;
                         const objv = (val && typeof val==='object') ? val : {valor:Number(val)||0};
                         const _vv = Number(objv.valor)||0;
-                        if (objv.blocked && objv.agent_message) { const key=objv.agent_message+'|'+(objv.url||'')+'|'+tienda.nombre; if(!mensajesAgente.some(x=>x.key===key)){ mensajesAgente.push({key,msg:objv.agent_message+' ('+tienda.nombre+')', url:objv.url||'', tienda:tienda.nombre}); renderMensajesAgente(); } }
+                        if (objv.agent_message && (objv.blocked || _vv === 0)) { const key=(objv.agent_message||'')+'|'+(objv.url||'')+'|'+tienda.nombre; if(!mensajesAgente.some(x=>x.key===key)){ mensajesAgente.push({key,msg:objv.agent_message+' ('+tienda.nombre+')', url:objv.url||'', tienda:tienda.nombre}); renderMensajesAgente(); } }
                         if (_vv > 0) { pushResultado(tienda, objv); actualizarProgreso(tienda.nombre, 'precio encontrado'); }
                         else actualizarProgreso(tienda.nombre, objv.blocked ? 'bloqueado/captcha' : 'sin precio real');
                     } catch(e) { if (!signal.aborted) { completados++; actualizarProgreso(tienda.nombre, 'error'); } }
@@ -1460,17 +1460,33 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
 
         async function buscarTiendaConProxy(query, dominio, apiKey, timeoutMs=5000) {
             try {
-                const directUrl = `https://www.${dominio}/`;
-                const agent = await buscarConAgenteInterno(directUrl, query, 12000);
-                if (agent && (agent.valor > 0 || agent.blocked)) return agent;
-                const targetSearchUrl = `https://www.google.com/search?q=site:${dominio}+${encodeURIComponent(query)}+precio+Chile`;
+                const qEnc = encodeURIComponent(query);
+                const qPlus = encodeURIComponent(query).replace(/%20/g,'+');
+                const urlsIntento = [
+                    `https://www.${dominio}/`,
+                    `https://www.${dominio}/buscar?q=${qEnc}`,
+                    `https://www.${dominio}/buscar?texto=${qEnc}`,
+                    `https://www.${dominio}/search?q=${qEnc}`,
+                    `https://www.${dominio}/catalogsearch/result/?q=${qEnc}`,
+                    `https://www.${dominio}/?s=${qEnc}`,
+                    `https://www.${dominio}/busqueda?search=${qEnc}`,
+                ];
+                let lastBlocked = null;
+                for (const u of urlsIntento) {
+                    const agent = await buscarConAgenteInterno(u, query, 12000);
+                    if (agent && agent.valor > 0) return agent;
+                    if (agent && agent.blocked) lastBlocked = agent;
+                }
+                const targetSearchUrl = `https://www.google.com/search?q=site:${dominio}+${qPlus}+precio+Chile`;
                 const agent2 = await buscarConAgenteInterno(targetSearchUrl, query, 12000);
                 if (agent2 && (agent2.valor > 0 || agent2.blocked)) return agent2;
                 const r = await buscarPrecioEnWorker(targetSearchUrl, 45000);
                 const vv = (r && typeof r==="object") ? (r.valor||0) : (Number(r)||0);
                 if (vv > 0) return (typeof r==="object" ? r : {valor:vv,min:vv,med:vv,max:vv});
+                if (lastBlocked) return lastBlocked;
+                return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'No pude extraer precios automáticamente. Puedes abrir el sitio y revisar el precio manualmente.', url:`https://www.${dominio}/`};
             } catch(e) { console.warn(dominio+':', e.message); }
-            return 0;
+            return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'Tuve un problema al consultar este sitio. Puedes abrirlo manualmente.', url:`https://www.${dominio}/`};
         }
 
         
