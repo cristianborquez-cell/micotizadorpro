@@ -589,52 +589,40 @@ ID usuario: {row_get(u,'id')}
                     target = (x.get('url') or '').strip()
                     if not target.startswith(('http://','https://')):
                         return self.respond({'detail':'URL inválida'}, 400)
-                    api_key = (os.environ.get('SCRAPER_API_KEY') or '').strip()
-                    if not api_key:
-                        return self.respond({'detail':'SCRAPER_API_KEY no configurada'}, 503)
-                    import urllib.parse as _up
-                    # Fast path: fetch public APIs directly (no ScraperAPI needed)
-                    direct_hosts = ('api.mercadolibre.com',)
-                    if any(h in target for h in direct_hosts):
-                        try:
-                            import urllib.request as _ur
-                            req = _ur.Request(target, headers={
-                                'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
-                                'Accept':'application/json,text/plain,*/*',
-                                'Accept-Language':'es-CL,es;q=0.9,en;q=0.8'
-                            })
-                            with _ur.urlopen(req, timeout=10) as resp:
-                                raw = resp.read(2_000_000)
-                            content = raw.decode('utf-8', errors='replace')
-                            if content.strip().startswith('{') or content.strip().startswith('['):
-                                return self.respond({'ok':True,'content':content[:300_000]})
-                        except Exception:
-                            pass  # fallback a ScraperAPI
-
-                    # render=true helps JS-heavy ecommerce sites; skip for simple search pages/APIs
-                    plain = target.endswith('.json') \
-                        or 'api.mercadolibre.com' in target \
-                        or 'duckduckgo.com/html' in target or 'duckduckgo.com/lite' in target \
-                        or 'google.com/search' in target or 'bing.com/search' in target
-                    if plain:
-                        fetch_url = 'https://api.scraperapi.com?api_key=' + _up.quote(api_key, safe='') + '&url=' + _up.quote(target, safe='')
-                        scrape_timeout = 15
-                    else:
-                        fetch_url = 'https://api.scraperapi.com?api_key=' + _up.quote(api_key, safe='') + '&render=true&country_code=cl&device_type=desktop&url=' + _up.quote(target, safe='')
-                        scrape_timeout = 25
+                    import urllib.parse as _up, urllib.request as _ur, gzip, zlib
+                    def _direct_fetch(url, timeout=15):
+                        headers_list = [
+                            {'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36','Accept':'text/html,application/json,application/xhtml+xml,*/*;q=0.8','Accept-Language':'es-CL,es;q=0.9,en;q=0.8','Accept-Encoding':'gzip, deflate'},
+                            {'User-Agent':'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36','Accept':'text/html,application/json,*/*;q=0.8','Accept-Language':'es-CL,es;q=0.9','Accept-Encoding':'gzip, deflate'},
+                        ]
+                        last_err = None
+                        for hdrs in headers_list:
+                            try:
+                                req = _ur.Request(url, headers=hdrs)
+                                with _ur.urlopen(req, timeout=timeout) as resp:
+                                    raw = resp.read(2_000_000)
+                                    enc = (resp.headers.get('Content-Encoding') or '').lower()
+                                    ctype = (resp.headers.get('Content-Type') or '').lower()
+                                try:
+                                    if 'gzip' in enc:
+                                        raw = gzip.decompress(raw)
+                                    elif 'deflate' in enc:
+                                        raw = zlib.decompress(raw)
+                                except Exception:
+                                    pass
+                                content = raw.decode('utf-8', errors='replace')
+                                return content, ctype
+                            except Exception as e:
+                                last_err = e
+                        raise last_err or Exception('fetch failed')
                     try:
-                        import urllib.request as _ur
-                        req = _ur.Request(fetch_url, headers={'User-Agent':'CotizadorPro/1.0'})
-                        with _ur.urlopen(req, timeout=scrape_timeout) as resp:
-                            raw = resp.read(2_000_000)
-                            ctype = (resp.headers.get('Content-Type') or '').lower()
-                        if 'text/html' in ctype or 'text/plain' in ctype or 'json' in ctype or 'xml' in ctype:
-                            content = raw.decode('utf-8', errors='replace')
-                        else:
-                            content = raw.decode('utf-8', errors='replace')
+                        content, ctype = _direct_fetch(target, timeout=15)
+                        # If we got a tiny/blocked page, report clearly
+                        if not content or len(content.strip()) < 20:
+                            return self.respond({'detail':'Respuesta vacía del sitio'}, 502)
                         return self.respond({'ok':True,'content':content[:300_000]})
                     except Exception as e:
-                        return self.respond({'detail':'Error scraper: ' + str(e)[:200]}, 502)
+                        return self.respond({'detail':'Error fetch: ' + str(e)[:200]}, 502)
                 if p == '/api/send-email':
                     to_addr = (x.get('to') or '').strip()
                     subject = (x.get('subject') or 'Cotización').strip()[:200]
