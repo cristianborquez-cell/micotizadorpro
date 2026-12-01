@@ -625,9 +625,11 @@ ID usuario: {row_get(u,'id')}
                     else:
                         free_err = 'empty'
 
-                    # Opción 2: proxy/fetch alternativo gratuito configurable (si el usuario lo define)
-                    alt_url_tpl = (os.environ.get('SCRAPER_PROXY_URL') or '').strip()
-                    if alt_url_tpl:
+                    # Opción 2: proxies/fetch alternativos configurables (si el usuario los define)
+                    for env_name in ('SCRAPER_PROXY_URL', 'SCRAPER_PROXY_URL_2'):
+                        alt_url_tpl = (os.environ.get(env_name) or '').strip()
+                        if not alt_url_tpl:
+                            continue
                         try:
                             alt_url = alt_url_tpl.replace('{url}', _up.quote(target, safe=''))
                             if '{url}' not in alt_url_tpl:
@@ -642,9 +644,9 @@ ID usuario: {row_get(u,'id')}
                             except Exception: pass
                             content = raw.decode('utf-8', errors='replace')
                             if content and len(content.strip()) >= 20:
-                                return self.respond({'ok':True,'content':content[:300_000], 'source':'proxy_alt'})
+                                return self.respond({'ok':True,'content':content[:300_000], 'source':env_name.lower()})
                         except Exception as e:
-                            free_err = (free_err or 'sin respuesta') + ' | alt:' + str(e)[:80]
+                            free_err = (free_err or 'sin respuesta') + ' | ' + env_name + ':' + str(e)[:60]
 
                     # Opción 3 (híbrido): si hay SCRAPER_API_KEY, reintentar con proveedor opcional
                     api_key = (os.environ.get('SCRAPER_API_KEY') or '').strip()
