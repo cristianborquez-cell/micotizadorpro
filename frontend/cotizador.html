@@ -1482,11 +1482,12 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 const agent2 = await buscarConAgenteInterno(targetSearchUrl, query, 15000);
                 if (agent2 && (agent2.valor > 0 || agent2.blocked)) return agent2;
                 if (agent2 && agent2.agent_message) { lastMsg = agent2.agent_message; lastUrl = agent2.url||targetSearchUrl; }
-                const r = await buscarPrecioEnWorker(targetSearchUrl, 45000);
+                if (lastBlocked) return lastBlocked;
+                if (lastMsg) return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:lastMsg, url:lastUrl};
+                const r = await buscarPrecioEnWorker(targetSearchUrl, 15000);
                 const vv = (r && typeof r==="object") ? (r.valor||0) : (Number(r)||0);
                 if (vv > 0) return (typeof r==="object" ? r : {valor:vv,min:vv,med:vv,max:vv});
-                if (lastBlocked) return lastBlocked;
-                return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:lastMsg || 'No pude extraer precios automáticamente. Puedes abrir el sitio y revisar el precio manualmente.', url:lastUrl};
+                return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'No pude extraer precios automáticamente. Puedes abrir el sitio y revisar el precio manualmente.', url:lastUrl};
             } catch(e) { console.warn(dominio+':', e.message); }
             return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'Tuve un problema al consultar este sitio. Puedes abrirlo manualmente.', url:`https://www.${dominio}/`};
         }
