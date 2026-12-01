@@ -755,6 +755,20 @@ ID usuario: {row_get(u,'id')}
                     try:
                         content = _custom_scrape_agent(target, timeout=6)
                         stats = _extract_prices_agent(content, query)
+                        if stats['valor'] == 0:
+                            # Fallback: Jina Reader (public reader, different IP) + DDG snippet
+                            for reader_url in [
+                                'https://r.jina.ai/' + target,
+                            ]:
+                                try:
+                                    rhtml = _custom_scrape_agent(reader_url, timeout=12)
+                                    statsr = _extract_prices_agent(rhtml, query)
+                                    if statsr['valor'] > 0:
+                                        stats = statsr
+                                        stats['source_hint'] = 'jina_reader'
+                                        break
+                                except Exception:
+                                    pass
                         if stats['valor'] == 0 and query:
                             try:
                                 from urllib.parse import urlparse, quote_plus
