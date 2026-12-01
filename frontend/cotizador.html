@@ -1382,7 +1382,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 const r = await fetchWithTimeout(apiUrl, {}, Math.min(4000, timeoutMs));
                 if (r.ok) { const d = await r.json(); const v = pickMin(d.results); if (v) return v; }
             } catch(_e) {}
-            // 2) Proxy interno (ScraperAPI)
+            // 2) Proxy interno (backend gratuito)
             try {
                 const content = await fetchViaBackend(apiUrl, Math.min(15000, timeoutMs));
                 const d = JSON.parse(content);
@@ -1404,25 +1404,8 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
         async function buscarTiendaConProxy(query, dominio, apiKey, timeoutMs=5000) {
             try {
                 const targetSearchUrl = `https://www.google.com/search?q=site:${dominio}+${encodeURIComponent(query)}+precio+Chile`;
-                let htmlContent = '';
-                if (apiKey) {
-                    const proxyUrl = `https://api.scraperapi.com?api_key=${apiKey}&url=${encodeURIComponent(targetSearchUrl)}`;
-                    const res = await fetchWithTimeout(proxyUrl, {}, timeoutMs);
-                    if (res.ok) htmlContent = await res.text();
-                    if (htmlContent) {
-                        htmlContent = htmlContent.slice(0, 200000);
-                        const regex = /\$\s*([0-9]{1,3}(?:\.[0-9]{3})+)/g;
-                        let match, precios = [];
-                        while ((match = regex.exec(htmlContent)) !== null) {
-                            const val = parseInt(match[1].replace(/\./g, ''), 10);
-                            if (val >= 500 && val <= 10000000) precios.push(val);
-                        }
-                        if (precios.length > 0) return Math.min(...precios);
-                    }
-                } else {
-                    const val = await buscarPrecioEnWorker(targetSearchUrl, 45000);
-                    if (val > 0) return val;
-                }
+                const val = await buscarPrecioEnWorker(targetSearchUrl, 45000);
+                if (val > 0) return val;
             } catch(e) { console.warn(dominio+':', e.message); }
             return 0;
         }
@@ -1430,29 +1413,11 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
         async function buscarGenericoChile(query, apiKey, timeoutMs=7000) {
             try {
                 const targetSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}+precio+Chile`;
-                let htmlContent = '';
-                if (apiKey) {
-                    const proxyUrl = `https://api.scraperapi.com?api_key=${apiKey}&url=${encodeURIComponent(targetSearchUrl)}`;
-                    const res = await fetchWithTimeout(proxyUrl, {}, timeoutMs);
-                    if (res.ok) htmlContent = await res.text();
-                    if (htmlContent) {
-                        htmlContent = htmlContent.slice(0, 200000);
-                        const regex = /\$\s*([0-9]{1,3}(?:\.[0-9]{3})+)/g;
-                        let match, precios = [];
-                        while ((match = regex.exec(htmlContent)) !== null) {
-                            const val = parseInt(match[1].replace(/\./g, ''), 10);
-                            if (val >= 500 && val <= 10000000) precios.push(val);
-                        }
-                        if (precios.length > 0) return Math.min(...precios);
-                    }
-                } else {
-                    const val = await buscarPrecioEnWorker(targetSearchUrl, 45000);
-                    if (val > 0) return val;
-                }
-            } catch(e) { console.warn('generico:', e.message); }
+                const val = await buscarPrecioEnWorker(targetSearchUrl, 45000);
+                if (val > 0) return val;
+            } catch(e) { console.warn('Genérico:', e.message); }
             return 0;
         }
-
         function estimarPrecioPorAlgoritmo(query) {
             const q = query.toLowerCase();
             // Fotovoltaica / energía
