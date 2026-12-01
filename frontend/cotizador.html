@@ -1079,7 +1079,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                     if(!mensajesAgente.length){ if(box) box.innerHTML=''; return; }
                     if(!box){ box = document.createElement('div'); box.id='agenteBloqueoMsg'; contenedor.parentNode.insertBefore(box, contenedor.nextSibling); }
                     box.innerHTML = mensajesAgente.map(m=>{
-                        const link = m.url ? ` <a href="${m.url}" target="_blank" rel="noopener" style="color:#b45309;font-weight:700;text-decoration:underline">Abrir sitio</a>` : '';
+                        let safeUrl = m.url || ''; try { const u = new URL(safeUrl, location.href); if (/\/buscar\?|\/search\?|\/catalogsearch|\/busqueda/i.test(u.pathname+u.search)) { safeUrl = u.origin + '/'; } } catch(_e) { if(safeUrl) { try { safeUrl = new URL(safeUrl).origin + '/'; } catch(_e2){} } } const link = safeUrl ? ` <a href="${safeUrl}" target="_blank" rel="noopener" style="color:#b45309;font-weight:700;text-decoration:underline">Abrir sitio</a>` : '';
                         return `<div style="margin:8px 0;padding:12px 14px;border-radius:12px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;line-height:1.45">
                             <div><strong>🤖 Agente Cotizador:</strong> ${m.msg}</div>
                             <div style="margin-top:6px;font-size:.95em">Puedo ayudarte a continuar: revisa el precio en el sitio y escríbelo manualmente en "Precio Venta".${link}</div>
