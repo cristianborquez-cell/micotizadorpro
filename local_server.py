@@ -585,6 +585,72 @@ ID usuario: {row_get(u,'id')}
                 licensed = row_get(u, 'role') == 'admin' or c.execute('SELECT 1 FROM licenses WHERE user_id=? AND revoked=0' + ('' if IS_PG else ' AND device=?'), (row_get(u, 'id'),) if IS_PG else (row_get(u, 'id'), DEVICE)).fetchone()
                 if not licensed:
                     return self.respond({'detail': 'Active el PIN de licencia para este equipo'}, 403)
+                if p == '/api/agent/scrape':
+                    target = (x.get('url') or '').strip()
+                    query = (x.get('query') or '').strip()
+                    if not target.startswith(('http://','https://')):
+                        return self.respond({'detail':'URL inválida'}, 400)
+                    import urllib.parse as _up, urllib.request as _ur, gzip, zlib, re
+                    def _custom_scrape_agent(url, timeout=18):
+                        headers_list = [
+                            {'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36','Accept':'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8','Accept-Language':'es-CL,es;q=0.9,en;q=0.7','Accept-Encoding':'gzip, deflate'},
+                            {'User-Agent':'Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36','Accept':'text/html,application/json,*/*;q=0.8','Accept-Language':'es-CL,es;q=0.9','Accept-Encoding':'gzip, deflate'},
+                        ]
+                        last_err = None
+                        for hdrs in headers_list:
+                            try:
+                                req = _ur.Request(url, headers=hdrs, method='GET')
+                                with _ur.urlopen(req, timeout=timeout) as resp:
+                                    raw = resp.read(3_000_000)
+                                    enc = (resp.headers.get('Content-Encoding') or '').lower()
+                                try:
+                                    if 'gzip' in enc: raw = gzip.decompress(raw)
+                                    elif 'deflate' in enc: raw = zlib.decompress(raw)
+                                except Exception: pass
+                                content = raw.decode('utf-8', errors='replace')
+                                low = content.lower()
+                                if 'captcha' in low or 'unusual traffic' in low or 'access denied' in low:
+                                    last_err = Exception('bloqueo/captcha detectado'); continue
+                                if len(content.strip()) < 60:
+                                    last_err = Exception('respuesta muy corta'); continue
+                                return content
+                            except Exception as e:
+                                last_err = e
+                        raise last_err or Exception('fetch fallido')
+                    def _extract_prices_agent(html, query_text=''):
+                        text = html or ''
+                        prices = set()
+                        for rx in [
+                            r'"price"\s*:\s*"?([0-9][0-9.,]{2,})"?',
+                            r'data-(?:price|precio|product-price|sale-price)[="\']\s*([0-9][0-9.,]{2,})',
+                            r'(?:\$|CLP)\s*([0-9]{1,3}(?:[.\s][0-9]{3})+|[0-9]{4,8})',
+                        ]:
+                            for m in re.finditer(rx, text, re.I):
+                                raw = (m.group(1) or '').replace('.', '').replace(',', '').replace(' ', '')
+                                try:
+                                    v = int(raw)
+                                except Exception:
+                                    continue
+                                if 1000 <= v <= 50000000:
+                                    prices.add(v)
+                        vals = sorted(prices)
+                        if not vals:
+                            return {'valor':0,'min':0,'med':0,'max':0,'candidatos':[]}
+                        minv, maxv = vals[0], vals[-1]
+                        medv = vals[len(vals)//2]
+                        return {'valor':medv,'min':minv,'med':medv,'max':maxv,'candidatos':vals[:20]}
+                    try:
+                        content = _custom_scrape_agent(target, timeout=18)
+                        stats = _extract_prices_agent(content, query)
+                        msg = 'Revisé la página y encontré precios.' if stats['valor'] > 0 else 'Revisé la página, pero no pude identificar precios claros. Puedo ayudarte a abrirla y revisar manualmente.'
+                        return self.respond({'ok': True, 'source': 'agent_custom', 'url': target, 'stats': stats, 'agent_message': msg})
+                    except Exception as e:
+                        em = str(e)
+                        blocked = any(k in em.lower() for k in ['captcha','bloqueo','access denied','unusual traffic','403','forbidden'])
+                        if blocked:
+                            return self.respond({'ok': False, 'blocked': True, 'url': target, 'source': 'agent_custom', 'agent_message': 'Hola, soy tu asistente. Encontré un bloqueo/captcha en esta fuente y no puedo resolverlo automáticamente. Te dejo el enlace para que la revises manualmente.'}, 200)
+                        return self.respond({'ok': False, 'url': target, 'source': 'agent_custom', 'detail': 'Error agente: ' + em[:180], 'agent_message': 'Tuve un problema al leer esta fuente. Puedes intentar con otra dirección o revisarla manualmente.'}, 200)
+
                 if p == '/api/scraper/fetch':
                     target = (x.get('url') or '').strip()
                     if not target.startswith(('http://','https://')):
