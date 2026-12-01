@@ -1183,11 +1183,13 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         document.getElementById('errorPrecioProducto').classList.add('visible');
                         document.getElementById('mejorPrecio').value = '$0';
                         document.getElementById('tiendaMejor').textContent = '';
-                        estado.textContent = 'No se encontraron precios. Prueba con una descripción más específica (marca, modelo, potencia, medida).';
-                        contenedor.innerHTML = '<p style="color:#d00;text-align:center">Sin resultados en tiendas. Intenta con más detalle o agrega sitios web.</p>';
+                        estado.textContent = timedOut ? 'Búsqueda cancelada por tiempo. Revisa los enlaces del agente.' : 'No se encontraron precios automáticos. Revisa los enlaces del agente para consultar manualmente.';
+                        contenedor.innerHTML = '<p style="color:#d00;text-align:center">Sin resultados automáticos. Puedes abrir los sitios abajo y cargar el precio manualmente.</p>';
+                        if (typeof renderMensajesAgente==='function') renderMensajesAgente();
+                        if (typeof renderFallbackSitios==='function') renderFallbackSitios();
                     }
                 }
-                finalizarUI();
+                if (!timedOut) finalizarUI();
             } catch(e) {
                 finalizarUI('Error en búsqueda: ' + (e && e.message ? e.message : 'intenta de nuevo'));
             }
