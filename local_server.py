@@ -624,7 +624,7 @@ ID usuario: {row_get(u,'id')}
                             try:
                                 v = int(str(raw).replace('.','').replace(',','').replace(' ','').replace('
                     try:
-                        content = _custom_scrape_agent(target, timeout=18)
+                        content = _custom_scrape_agent(target, timeout=10)
                         stats = _extract_prices_agent(content, query)
                         if stats['valor'] == 0 and query:
                             try:
@@ -632,7 +632,7 @@ ID usuario: {row_get(u,'id')}
                                 dom = urlparse(target).netloc.replace('www.','')
                                 dq = quote_plus((query + ' precio Chile ' + (('site:'+dom) if dom else '')).strip())
                                 ddg_url = 'https://html.duckduckgo.com/html/?q=' + dq
-                                ddg_html = _custom_scrape_agent(ddg_url, timeout=12)
+                                ddg_html = _custom_scrape_agent(ddg_url, timeout=8)
                                 stats2 = _extract_prices_agent(ddg_html, query)
                                 if stats2['valor'] > 0:
                                     stats = stats2
