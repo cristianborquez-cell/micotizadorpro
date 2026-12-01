@@ -1002,7 +1002,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                     if(!box){ box = document.createElement('div'); box.id='agenteBloqueoMsg'; contenedor.parentNode.insertBefore(box, contenedor.nextSibling); }
                     const existing = box.innerHTML || '';
                     const cards = sitios.filter(t=>t && t.dominio).map(t=>{
-                        const dom = String(t.dominio||'').replace(/^www\./i,''); const u = 'https://'+dom+'/buscar?q='+encodeURIComponent(document.getElementById('descripcion').value||'');
+                        const dom = String(t.dominio||'').trim(); const safeDom = dom.replace(/^https?:\/\//i,'').replace(/\/$/,''); const u = 'https://'+safeDom+'/';
                         return '<div style="margin:8px 0;padding:12px 14px;border-radius:12px;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a;line-height:1.45"><strong>🤖 Agente Cotizador:</strong> No pude extraer precio automático de <b>'+t.nombre+'</b>. <a href="'+u+'" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:700;text-decoration:underline">Abrir sitio</a><div style="margin-top:6px;font-size:.95em">Puedes revisar el precio en el sitio y cargarlo manualmente en "Precio Venta".</div></div>';
                     }).join('');
                     if(cards && !existing.includes('Abrir sitio')) box.innerHTML = existing + cards;
@@ -1514,11 +1514,11 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 const qEnc = encodeURIComponent(query);
                 const qPlus = encodeURIComponent(query).replace(/%20/g,'+');
                 const urlsIntento = [
-                    `https://${(dominio||'').replace(/^www\./i,'')}/buscar?q=${qEnc}`,
+                    `https://${String(dominio||'').replace(/^https?:\/\//i,'').replace(/\/$/,'').replace(/^(?!www\.)/, 'www.').replace(/^www\.www\./i,'www.')}/buscar?q=${qEnc}`,
                 ];
                 let lastBlocked = null;
                 let lastMsg = '';
-                let lastUrl = `https://${(dominio||'').replace(/^www\./i,'')}/buscar?q=${qEnc}`;
+                let lastUrl = `https://${String(dominio||'').replace(/^https?:\/\//i,'').replace(/\/$/,'').replace(/^(?!www\.)/, 'www.').replace(/^www\.www\./i,'www.')}/buscar?q=${qEnc}`;
                 for (const u of urlsIntento) {
                     const agent = await buscarConAgenteInterno(u, query, 16000);
                     if (agent && agent.valor > 0) return agent;
@@ -1536,12 +1536,12 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 if (vv > 0) return (typeof r==="object" ? r : {valor:vv,min:vv,med:vv,max:vv});
                 // Point 3: hybrid local agent fallback
                 try {
-                    const local = await buscarConAgenteLocalHibrido(lastUrl || ('https://'+String(dominio||'').replace(/^www\./i,'')+'/buscar?q='+encodeURIComponent(query)), query, 12000);
+                    const local = await buscarConAgenteLocalHibrido(lastUrl || ('https://'+String(dominio||'').replace(/^https?:\/\//i,'').replace(/^www\./i,'').replace(/\/$/,'')+'/'), query, 12000);
                     if (local && (local.valor > 0 || local.agent_message)) return local;
                 } catch(_e) {}
                 return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'No pude extraer precios automáticamente. Puedes abrir el sitio para revisar, o ejecutar tools/local_price_agent.py (agente local híbrido) para buscar con tu IP residencial.', url:lastUrl};
             } catch(e) { console.warn(dominio+':', e.message); }
-            return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'Tuve un problema al consultar este sitio. Puedes abrirlo manualmente.', url:`https://${(dominio||'').replace(/^www\./i,'')}/`};
+            return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'Tuve un problema al consultar este sitio. Puedes abrirlo manualmente.', url:`https://${String(dominio||'').replace(/^https?:\/\//i,'').replace(/\/$/,'').replace(/^(?!www\.)/, 'www.').replace(/^www\.www\./i,'www.')}/`};
         }
 
         
