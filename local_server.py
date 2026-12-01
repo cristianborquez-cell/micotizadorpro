@@ -616,12 +616,16 @@ ID usuario: {row_get(u,'id')}
                         or 'api.mercadolibre.com' in target \
                         or 'duckduckgo.com/html' in target or 'duckduckgo.com/lite' in target \
                         or 'google.com/search' in target or 'bing.com/search' in target
-                    render_flag = 'false' if plain else 'true'
-                    fetch_url = 'https://api.scraperapi.com?api_key=' + _up.quote(api_key, safe='') + '&render=' + render_flag + '&country_code=cl&device_type=desktop&url=' + _up.quote(target, safe='')
+                    if plain:
+                        fetch_url = 'https://api.scraperapi.com?api_key=' + _up.quote(api_key, safe='') + '&url=' + _up.quote(target, safe='')
+                        scrape_timeout = 15
+                    else:
+                        fetch_url = 'https://api.scraperapi.com?api_key=' + _up.quote(api_key, safe='') + '&render=true&country_code=cl&device_type=desktop&url=' + _up.quote(target, safe='')
+                        scrape_timeout = 25
                     try:
                         import urllib.request as _ur
                         req = _ur.Request(fetch_url, headers={'User-Agent':'CotizadorPro/1.0'})
-                        with _ur.urlopen(req, timeout=25) as resp:
+                        with _ur.urlopen(req, timeout=scrape_timeout) as resp:
                             raw = resp.read(2_000_000)
                             ctype = (resp.headers.get('Content-Type') or '').lower()
                         if 'text/html' in ctype or 'text/plain' in ctype or 'json' in ctype or 'xml' in ctype:
