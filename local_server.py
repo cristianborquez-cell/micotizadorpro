@@ -599,15 +599,17 @@ ID usuario: {row_get(u,'id')}
                         try:
                             import urllib.request as _ur
                             req = _ur.Request(target, headers={'User-Agent':'CotizadorPro/1.0','Accept':'application/json,text/plain,*/*'})
-                            with _ur.urlopen(req, timeout=12) as resp:
+                            with _ur.urlopen(req, timeout=10) as resp:
                                 raw = resp.read(2_000_000)
                             content = raw.decode('utf-8', errors='replace')
-                            return self.respond({'ok':True,'content':content[:300_000]})
-                        except Exception as e:
-                            return self.respond({'detail':'Error fetch directo: ' + str(e)[:200]}, 502)
+                            if content.strip().startswith('{') or content.strip().startswith('['):
+                                return self.respond({'ok':True,'content':content[:300_000]})
+                        except Exception:
+                            pass  # fallback a ScraperAPI
 
-                    # render=true helps JS-heavy ecommerce sites; skip for simple search pages
+                    # render=true helps JS-heavy ecommerce sites; skip for simple search pages/APIs
                     plain = target.endswith('.json') \
+                        or 'api.mercadolibre.com' in target \
                         or 'duckduckgo.com/html' in target or 'duckduckgo.com/lite' in target \
                         or 'google.com/search' in target or 'bing.com/search' in target
                     render_flag = 'false' if plain else 'true'
