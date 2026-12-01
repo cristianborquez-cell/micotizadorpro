@@ -661,8 +661,9 @@ ID usuario: {row_get(u,'id')}
                                 'ok': False,
                                 'blocked': True,
                                 'reason': 'captcha_or_block',
+                                'url': target,
                                 'detail': 'El sitio bloqueó el acceso automático (captcha/bloqueo).',
-                                'agent_message': 'Detecté un bloqueo/captcha en el sitio. No puedo saltarlo automáticamente, pero puedo ayudarte: abre el sitio, verifica el precio manualmente y escríbelo en el cotizador, o prueba con otra dirección web.'
+                                'agent_message': 'Hola, soy tu asistente de búsqueda. Encontré un bloqueo/captcha en esta página y no puedo resolverlo automáticamente. Te dejo el enlace para que lo abras, revises el precio y lo ingreses manualmente en el cotizador si quieres.'
                             }, 200)
                         return self.respond({'detail': 'Error scraper custom: ' + msg[:220]}, 502)
                 if p == '/api/send-email':
