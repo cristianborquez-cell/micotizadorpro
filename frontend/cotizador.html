@@ -1032,10 +1032,12 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                     estado.textContent = nombre ? (base + ': ' + nombre + (estadoSitio ? ' — ' + estadoSitio : '')) : base;
                 };
                 const renderParcial = () => { renderResultadosBusqueda(encontrados, desc, false, false, true); };
-                const pushResultado = (tienda, val) => {
-                    if (val > 0 && !encontrados.some(e => e.tienda === tienda.nombre && e.valor === val)) {
+                const pushResultado = (tienda, raw) => {
+                    const obj = (raw && typeof raw === 'object') ? raw : {valor:Number(raw)||0, min:Number(raw)||0, med:Number(raw)||0, max:Number(raw)||0};
+                    const valor = Number(obj.valor)||0;
+                    if (valor > 0 && !encontrados.some(e => e.tienda === tienda.nombre && e.valor === valor)) {
                         const fuente = (tienda.tipo === 'ml' || tienda.key === 'mercadolibre') ? 'MercadoLibre (API pública)' : 'Búsqueda web';
-                        encontrados.push({ tienda: tienda.nombre, key: tienda.key, valor: val, fuente });
+                        encontrados.push({ tienda: tienda.nombre, key: tienda.key, valor, min:Number(obj.min)||valor, med:Number(obj.med)||valor, max:Number(obj.max)||valor, fuente });
                         renderParcial();
                     }
                 };
@@ -1054,7 +1056,8 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         ]);
                         if (signal.aborted) return;
                         completados++;
-                        if (val > 0) { pushResultado(tienda, val); actualizarProgreso(tienda.nombre, 'precio encontrado'); }
+                        const _vv = (val && typeof val==='object') ? (val.valor||0) : (Number(val)||0);
+                        if (_vv > 0) { pushResultado(tienda, val); actualizarProgreso(tienda.nombre, 'precio encontrado'); }
                         else actualizarProgreso(tienda.nombre, 'sin precio real');
                     } catch(e) { if (!signal.aborted) { completados++; actualizarProgreso(tienda.nombre, 'error'); } }
                 });
@@ -1075,7 +1078,8 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         ]);
                         if (signal.aborted) break;
                         completados++;
-                        if (val > 0) { pushResultado(tienda, val); actualizarProgreso(tienda.nombre, 'precio encontrado'); }
+                        const _vv = (val && typeof val==='object') ? (val.valor||0) : (Number(val)||0);
+                        if (_vv > 0) { pushResultado(tienda, val); actualizarProgreso(tienda.nombre, 'precio encontrado'); }
                         else actualizarProgreso(tienda.nombre, 'sin precio real');
                     } catch(e) {
                         if (signal.aborted) break;
@@ -1131,42 +1135,60 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
         function renderResultadosBusqueda(encontrados, desc, esEstimacion, desdeCache, parcial=false){
             const contenedor = document.getElementById('resultadosPrecios');
             const estado = document.getElementById('estadoPrecio');
-            const validos = encontrados.filter(x => x.valor > 0).sort((a,b)=>a.valor-b.valor);
+            const validos = encontrados.filter(x => (x.valor||0) > 0).map(x=>({
+                ...x,
+                min: Number(x.min)||Number(x.valor)||0,
+                med: Number(x.med)||Number(x.valor)||0,
+                max: Number(x.max)||Number(x.valor)||0,
+                valor: Number(x.valor)||0
+            })).sort((a,b)=>a.min-b.min);
             if (!validos.length) {
-                if(!parcial) contenedor.innerHTML = '<p style="color:#d00;text-align:center">Sin resultados en tiendas. Intenta con más detalle.</p>';
+                if(!parcial) contenedor.innerHTML = '<p style="color:#d00;text-align:center">Sin resultados en tiendas. Intenta con más detalle o agrega sitios.</p>';
                 return;
             }
-            const min = validos[0];
-            const max = validos[validos.length-1];
-            mejorCostoEncontrado = min.valor;
-            document.getElementById('mejorPrecio').value = '$' + formato(min.valor);
+            const globalMin = validos.reduce((a,b)=>a.min<=b.min?a:b);
+            const globalMax = validos.reduce((a,b)=>a.max>=b.max?a:b);
+            mejorCostoEncontrado = globalMin.min;
+            document.getElementById('mejorPrecio').value = '$' + formato(globalMin.min);
             recalcularVentaPorMargen();
-            if(!parcial && !esEstimacion) guardarHistorialPrecio(desc, min.valor, min.tienda, esEstimacion);
+            if(!parcial && !esEstimacion) guardarHistorialPrecio(desc, globalMin.min, globalMin.tienda, esEstimacion);
 
-            const lista = validos.map(r => {
-                const isMin = r.valor===min.valor && r.tienda===min.tienda;
-                const isMax = r.valor===max.valor && r.tienda===max.tienda && validos.length>1;
-                const tag = isMin ? ' <span style="color:#16a34a;font-weight:700">[MÁS BAJO]</span>' : (isMax ? ' <span style="color:#dc2626;font-weight:700">[MÁS ALTO]</span>' : '');
-                return `<div class="resultado-precio${esEstimacion?' estimado':''}" style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
-                    <div><strong>${r.tienda}</strong> — $${formato(r.valor)} <small>(${r.fuente}${desdeCache?' · caché':''})</small>${tag}</div>
-                    <button type="button" class="btn-mini" onclick="seleccionarPrecioBusqueda(${r.valor}, '${String(r.tienda).replace(/'/g,"\\'")}')">Usar este</button>
+            const card = (r) => {
+                const prices = [
+                    {k:'min', label:'Menor', val:r.min, color:'#16a34a'},
+                    {k:'med', label:'Medio', val:r.med, color:'#2563eb'},
+                    {k:'max', label:'Mayor', val:r.max, color:'#dc2626'}
+                ].filter((p,i,arr)=>arr.findIndex(x=>x.val===p.val)===i);
+                const isGlobalMin = r.tienda===globalMin.tienda && r.min===globalMin.min;
+                const isGlobalMax = r.tienda===globalMax.tienda && r.max===globalMax.max;
+                const tags = (isGlobalMin?'<span style="color:#16a34a;font-weight:700"> [MENOR GLOBAL]</span>':'') + (isGlobalMax && validos.length>1?'<span style="color:#dc2626;font-weight:700"> [MAYOR GLOBAL]</span>':'');
+                const priceBtns = prices.map(p=>`<button type="button" class="btn-mini" style="border:1px solid ${p.color};color:${p.color};background:#fff" onclick="seleccionarPrecioBusqueda(${p.val}, '${String(r.tienda).replace(/'/g,"\\'")} (${p.label})')">${p.label}: $${formato(p.val)}</button>`).join(' ');
+                return `<div class="resultado-precio${esEstimacion?' estimado':''}" style="padding:10px;border:1px solid #ddd;border-radius:8px;margin:8px 0">
+                    <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+                        <div><strong>${r.tienda}</strong> <small>(${r.fuente}${desdeCache?' · caché':''})</small>${tags}</div>
+                    </div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${priceBtns}</div>
                 </div>`;
-            }).join('');
+            };
 
-            const acciones = (!esEstimacion && validos.length>1) ? `
-                <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0">
-                    <button type="button" class="btn" style="background:#16a34a" onclick="seleccionarPrecioBusqueda(${min.valor}, '${String(min.tienda).replace(/'/g,"\\'")}')">Usar más bajo ($${formato(min.valor)})</button>
-                    <button type="button" class="btn" style="background:#dc2626" onclick="seleccionarPrecioBusqueda(${max.valor}, '${String(max.tienda).replace(/'/g,"\\'")}')">Usar más alto ($${formato(max.valor)})</button>
-                </div>` : '';
+            const lista = validos.map(card).join('');
+            const allVals = validos.flatMap(r=>[r.min,r.med,r.max]).filter(v=>v>0).sort((a,b)=>a-b);
+            const globalMedVal = allVals.length ? allVals[Math.floor(allVals.length/2)] : globalMin.min;
+            const globalMedItem = validos.find(r=>[r.min,r.med,r.max].includes(globalMedVal)) || globalMin;
+            const accionesGlobal = (!esEstimacion && validos.length>0) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+                <button type="button" class="btn" style="background:#16a34a" onclick="seleccionarPrecioBusqueda(${globalMin.min}, '${String(globalMin.tienda).replace(/'/g,"\\'")} (Menor)')">Usar menor global ($${formato(globalMin.min)})</button>
+                <button type="button" class="btn" style="background:#2563eb" onclick="seleccionarPrecioBusqueda(${globalMedVal}, '${String(globalMedItem.tienda).replace(/'/g,"\\'")} (Medio)')">Usar medio global ($${formato(globalMedVal)})</button>
+                ${validos.length>1 ? `<button type="button" class="btn" style="background:#dc2626" onclick="seleccionarPrecioBusqueda(${globalMax.max}, '${String(globalMax.tienda).replace(/'/g,"\\'")} (Mayor)')">Usar mayor global ($${formato(globalMax.max)})</button>` : ''}
+            </div>` : '';
 
-            contenedor.innerHTML = lista + acciones;
+            contenedor.innerHTML = lista + accionesGlobal;
             document.getElementById('tiendaMejor').textContent = esEstimacion
-                ? '⚠️ Mejor costo estimado: $' + formato(min.valor)
-                : '✓ Más bajo: ' + min.tienda + ' $' + formato(min.valor) + (validos.length>1 ? ' | Más alto: ' + max.tienda + ' $' + formato(max.valor) : '');
+                ? '⚠️ Mejor costo estimado: $' + formato(globalMin.min)
+                : '✓ Menor: ' + globalMin.tienda + ' $' + formato(globalMin.min) + (validos.length>1 ? ' | Medio: $' + formato(globalMedVal) + ' | Mayor: ' + globalMax.tienda + ' $' + formato(globalMax.max) : '');
             if(!parcial){
                 estado.textContent = esEstimacion
                     ? 'Precio estimado internamente. Verifica disponibilidad antes de cotizar.'
-                    : 'Encontrados ' + validos.length + ' precio(s). Selecciona el que quieras usar en el cotizador.' + (desdeCache ? ' (caché 30 min)' : '');
+                    : 'Encontrados ' + validos.length + ' resultado(s). Elige menor/medio/mayor por tienda o usa el menor/medio/mayor global.' + (desdeCache ? ' (caché 30 min)' : '');
             }
         }
 
@@ -1185,8 +1207,8 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
         function buscarPrecioEnWorker(targetSearchUrl, timeoutMs=20000) {
             return new Promise((resolve) => {
                 let settled = false;
-                const done = (v) => { if (settled) return; settled = true; try{w.terminate();}catch(e){} resolve(v||0); };
-                const timer = setTimeout(()=>done(0), timeoutMs);
+                const done = (v) => { if (settled) return; settled = true; try{w.terminate();}catch(e){} const r=(v&&typeof v==="object")?v:{valor:Number(v)||0,min:Number(v)||0,med:Number(v)||0,max:Number(v)||0}; resolve(r); };
+                const timer = setTimeout(()=>done({valor:0,min:0,med:0,max:0}), timeoutMs);
                 const token = sessionStorage.getItem('cotizador_token') || '';
                 const endpoint = location.origin + '/api/scraper/fetch';
                 const code = `
@@ -1252,6 +1274,10 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                             while((m=ldRe.exec(rawHtml))!==null){ const raw=m[1].replace(/\\./g,'').replace(',','.'); const val=parseInt(raw,10); if(val>0) add(val, hasModel?7:4, false); }
                             const metaRe = /(?:product:price:amount|og:price:amount|itemprop=\\"price\\"[^>]*content=)[\\"']([0-9][0-9.,]*)[\\"']/gi;
                             while((m=metaRe.exec(rawHtml))!==null){ const val=parseInt(m[1].replace(/[.,]/g,''),10); if(val>0) add(val, hasModel?7:4, false); }
+                            const dataPriceRe = /data-(?:price|product-price|sale-price|precio|valor)[="'\s]*["']?([0-9][0-9.,]{2,})["']?/gi;
+                            while((m=dataPriceRe.exec(rawHtml))!==null){ const val=parseInt(String(m[1]).replace(/[.,]/g,''),10); if(val>0) add(val, hasModel?7:5, false); }
+                            const classPriceRe = /class=["'][^"']*(?:price|precio|product-price|sale-price|current-price|offer-price)[^"']*["'][^>]*>\s*(?:\$|CLP)?\s*([0-9]{1,3}(?:[.][0-9]{3})+|[0-9]{4,7})/gi;
+                            while((m=classPriceRe.exec(mainHtml))!==null){ const val=parseInt(String(m[1]).replace(/\./g,''),10); if(val>0) add(val, hasModel?8:5, true); }
                             // text prices from main area only
                             priceRe.lastIndex=0;
                             while((m=priceRe.exec(mainHtml))!==null){
@@ -1274,7 +1300,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                             return candidates;
                         }
                         function pickBest(candidates){
-                            if(!candidates.length) return 0;
+                            if(!candidates.length) return {valor:0,min:0,med:0,max:0};
                             const maxPage = Math.max(...candidates.map(c=>c.pageScore||0));
                             let poolAll = candidates;
                             if(maxPage >= 4){
@@ -1282,18 +1308,26 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                                 if(!bestPage.length) bestPage = candidates.filter(c=>(c.pageScore||0) === maxPage);
                                 if(bestPage.length) poolAll = bestPage;
                             }
-                            const specials = poolAll.filter(c=>c.special && c.val>=10000);
+                            const scored = poolAll.filter(c=>c.val>=5000 && c.val<=20000000);
+                            const pool = scored.length ? scored : poolAll;
+                            pool.sort((a,b)=>b.score-a.score || a.val-b.val);
+                            const topScore = pool[0].score;
+                            const top = pool.filter(c=>c.score >= topScore-2);
+                            const vals = [...new Set(top.map(c=>c.val))].sort((a,b)=>a-b);
+                            const min = vals[0] || 0;
+                            const max = vals[vals.length-1] || 0;
+                            const med = vals.length ? vals[Math.floor(vals.length/2)] : 0;
+                            const specials = top.filter(c=>c.special && c.val>=10000);
+                            let best = 0;
                             if(specials.length){
                                 const freq={}; specials.forEach(c=>{freq[c.val]=(freq[c.val]||0)+1;});
                                 specials.sort((a,b)=>b.score-a.score||(freq[b.val]-freq[a.val])||b.val-a.val);
-                                return specials[0].val;
+                                best = specials[0].val;
+                            } else {
+                                const byScore = [...top].sort((a,b)=>b.score-a.score||a.val-b.val);
+                                best = (byScore[0]&&byScore[0].val) || min;
                             }
-                            poolAll.sort((a,b)=>b.score-a.score || b.val-a.val);
-                            const topScore=poolAll[0].score;
-                            const top=poolAll.filter(c=>c.score>=topScore-1 && c.val>=10000);
-                            const pool=top.length?top:poolAll;
-                            pool.sort((a,b)=>b.score-a.score||b.val-a.val);
-                            return pool[0].val;
+                            return {valor:best, min, med, max};
                         }
                         async function fetchHtml(url){
                             const r = await fetch(endpoint, {method:'POST', headers:{'Content-Type':'application/json', ...(token?{'Authorization':'Bearer '+token}:{})}, body:JSON.stringify({url}), signal:ctrl.signal});
@@ -1353,7 +1387,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                                 }catch(_e){}
                             }
                             clearTimeout(t);
-                            self.postMessage({ok:true, valor: pickBest(candidates)});
+                            const pr=pickBest(candidates); self.postMessage({ok:true, valor:pr.valor||0, min:pr.min||0, med:pr.med||0, max:pr.max||0});
                         } catch(err) {
                             clearTimeout(t);
                             self.postMessage({ok:false, valor:0});
@@ -1364,48 +1398,48 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                     const blob = new Blob([code], {type:'application/javascript'});
                     w = new Worker(URL.createObjectURL(blob));
                 } catch(e) { clearTimeout(timer); return resolve(0); }
-                w.onmessage = (e) => { clearTimeout(timer); done(e.data?.valor||0); };
-                w.onerror = () => { clearTimeout(timer); done(0); };
+                w.onmessage = (e) => { clearTimeout(timer); const d=e.data||{}; done({valor:d.valor||0,min:d.min||0,med:d.med||0,max:d.max||0}); };
+                w.onerror = () => { clearTimeout(timer); done({valor:0,min:0,med:0,max:0}); };
                 w.postMessage({targetSearchUrl, token, timeoutMs: Math.max(5000, timeoutMs-1000), endpoint});
             });
         }
 
         async function buscarMercadoLibre(query, apiKey, timeoutMs=15000) {
-            const pickMin = (items) => {
-                const precios = (items||[]).map(r => Number(r.price||0)).filter(p => p > 300);
-                return precios.length ? Math.min(...precios) : 0;
+            const pickStats = (items) => {
+                const precios = [...new Set((items||[]).map(r => Number(r.price||0)).filter(p => p > 300))].sort((a,b)=>a-b);
+                if(!precios.length) return {valor:0,min:0,med:0,max:0};
+                const min=precios[0], max=precios[precios.length-1], med=precios[Math.floor(precios.length/2)];
+                return {valor:min, min, med, max};
             };
             const q = encodeURIComponent(query);
             const apiUrl = `https://api.mercadolibre.com/sites/MLC/search?q=${q}&limit=10`;
-            // 1) Intento directo rápido (puede fallar por CORS, pero falla rápido)
             try {
                 const r = await fetchWithTimeout(apiUrl, {}, Math.min(4000, timeoutMs));
-                if (r.ok) { const d = await r.json(); const v = pickMin(d.results); if (v) return v; }
+                if (r.ok) { const d = await r.json(); const v = pickStats(d.results); if (v.valor) return v; }
             } catch(_e) {}
-            // 2) Proxy interno (backend gratuito)
             try {
                 const content = await fetchViaBackend(apiUrl, Math.min(15000, timeoutMs));
                 const d = JSON.parse(content);
-                const v = pickMin(d.results);
-                if (v) return v;
+                const v = pickStats(d.results);
+                if (v.valor) return v;
             } catch(_e) {}
-            // 3) Fallback: scraping de página de búsqueda ML
             try {
-                const mlSearch = `https://listado.mercadolibre.cl/${encodeURIComponent(query.replace(/\s+/g,'-'))}`;
                 const v = await buscarTiendaConProxy(query, 'listado.mercadolibre.cl', apiKey, Math.min(12000, timeoutMs));
-                if (v) return v;
-                // intento genérico sobre mercadolibre.cl
+                const vv = (v && typeof v==='object') ? v.valor : (Number(v)||0);
+                if (vv > 0) return (typeof v==='object'?v:{valor:vv,min:vv,med:vv,max:vv});
                 const v2 = await buscarTiendaConProxy(query, 'www.mercadolibre.cl', apiKey, Math.min(12000, timeoutMs));
-                if (v2) return v2;
+                const vv2 = (v2 && typeof v2==='object') ? v2.valor : (Number(v2)||0);
+                if (vv2 > 0) return (typeof v2==='object'?v2:{valor:vv2,min:vv2,med:vv2,max:vv2});
             } catch(_e) {}
-            return 0;
+            return {valor:0,min:0,med:0,max:0};
         }
 
         async function buscarTiendaConProxy(query, dominio, apiKey, timeoutMs=5000) {
             try {
                 const targetSearchUrl = `https://www.google.com/search?q=site:${dominio}+${encodeURIComponent(query)}+precio+Chile`;
-                const val = await buscarPrecioEnWorker(targetSearchUrl, 45000);
-                if (val > 0) return val;
+                const r = await buscarPrecioEnWorker(targetSearchUrl, 45000);
+                const vv = (r && typeof r==="object") ? (r.valor||0) : (Number(r)||0);
+                if (vv > 0) return (typeof r==="object" ? r : {valor:vv,min:vv,med:vv,max:vv});
             } catch(e) { console.warn(dominio+':', e.message); }
             return 0;
         }
@@ -1413,8 +1447,9 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
         async function buscarGenericoChile(query, apiKey, timeoutMs=7000) {
             try {
                 const targetSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}+precio+Chile`;
-                const val = await buscarPrecioEnWorker(targetSearchUrl, 45000);
-                if (val > 0) return val;
+                const r = await buscarPrecioEnWorker(targetSearchUrl, 45000);
+                const vv = (r && typeof r==="object") ? (r.valor||0) : (Number(r)||0);
+                if (vv > 0) return (typeof r==="object" ? r : {valor:vv,min:vv,med:vv,max:vv});
             } catch(e) { console.warn('Genérico:', e.message); }
             return 0;
         }
@@ -2520,5 +2555,3 @@ if ('serviceWorker' in navigator) {
         });
 </script></body>
 </html>
-
-
