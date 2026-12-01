@@ -1084,31 +1084,32 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                     } catch(e) { if (!signal.aborted) { completados++; actualizarProgreso(tienda.nombre, 'error'); } }
                 });
 
-                for (const tienda of webSitios) {
-                    if (signal.aborted) break;
+                const webPromises = webSitios.map(async (tienda) => {
+                    if (signal.aborted) return;
                     actualizarProgreso(tienda.nombre, 'consultando...');
                     try {
                         const timeoutMs = esGenerico ? 10000 : 7000;
                         let tarea = tienda.dominio
                             ? buscarTiendaConProxy(queryBusqueda, tienda.dominio, apiKey, timeoutMs)
                             : buscarGenericoChile(queryBusqueda, apiKey, timeoutMs);
-                        const raceMs = esGenerico ? 18000 : 45000;
+                        const raceMs = esGenerico ? 25000 : 35000;
                         const val = await Promise.race([
                             tarea,
                             new Promise(res => setTimeout(() => res(0), raceMs)),
                             new Promise(res => { if (signal.aborted) return res(0); signal.addEventListener('abort', () => res(0), { once: true }); })
                         ]);
-                        if (signal.aborted) break;
+                        if (signal.aborted) return;
                         completados++;
-                        const _vv = (val && typeof val==='object') ? (val.valor||0) : (Number(val)||0);
-                        if (_vv > 0) { pushResultado(tienda, val); actualizarProgreso(tienda.nombre, 'precio encontrado'); }
-                        else actualizarProgreso(tienda.nombre, 'sin precio real');
+                        const objv = (val && typeof val==='object') ? val : {valor:Number(val)||0};
+                        const _vv = Number(objv.valor)||0;
+                        if (objv.agent_message && (objv.blocked || _vv === 0)) { const key=(objv.agent_message||'')+'|'+(objv.url||'')+'|'+tienda.nombre; if(!mensajesAgente.some(x=>x.key===key)){ mensajesAgente.push({key,msg:objv.agent_message+' ('+tienda.nombre+')', url:objv.url||'', tienda:tienda.nombre}); renderMensajesAgente(); } }
+                        if (_vv > 0) { pushResultado(tienda, objv); actualizarProgreso(tienda.nombre, 'precio encontrado'); }
+                        else actualizarProgreso(tienda.nombre, objv.blocked ? 'bloqueado/captcha' : 'sin precio real');
                     } catch(e) {
-                        if (signal.aborted) break;
-                        completados++;
-                        actualizarProgreso(tienda.nombre, 'error');
+                        if (!signal.aborted) { completados++; actualizarProgreso(tienda.nombre, 'error'); }
                     }
-                }
+                });
+                await Promise.allSettled(webPromises);
 
                 await Promise.allSettled(mlPromises);
 
@@ -1118,6 +1119,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         finalizarUI('Búsqueda cancelada por tiempo. Se muestran resultados parciales.');
                     } else {
                         contenedor.innerHTML = '<p style="color:#d00;text-align:center">Búsqueda cancelada por tiempo sin resultados. Intenta con una descripción más específica o agrega sitios.</p>';
+                        if (typeof renderMensajesAgente==='function') renderMensajesAgente();
                         finalizarUI('Búsqueda cancelada por tiempo sin resultados.');
                     }
                     return;
