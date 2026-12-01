@@ -736,6 +736,10 @@ ID usuario: {row_get(u,'id')}
                         vals = sorted(set(v for v, w in prices))
                         if not vals:
                             return {'valor': 0, 'min': 0, 'med': 0, 'max': 0, 'candidatos': []}
+                        # de-prioritize obvious filter/round numbers when product-like prices exist
+                        non_round = [v for v in vals if not (v % 10000 == 0 and v >= 10000)]
+                        if len(non_round) >= 2:
+                            vals = non_round
                         if len(vals) >= 4:
                             q1 = vals[len(vals) // 4]
                             q3 = vals[(len(vals) * 3) // 4]
@@ -749,7 +753,8 @@ ID usuario: {row_get(u,'id')}
                         freq = {}
                         for v, w in prices:
                             if minv <= v <= maxv:
-                                freq[v] = freq.get(v, 0) + w
+                                bonus = 0 if (v % 10000 == 0) else 1
+                                freq[v] = freq.get(v, 0) + w + bonus
                         best = max(freq.items(), key=lambda kv: (kv[1], -abs(kv[0] - medv)))[0] if freq else medv
                         return {'valor': best, 'min': minv, 'med': medv, 'max': maxv, 'candidatos': vals[:20]}
                     try:
