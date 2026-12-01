@@ -1,5 +1,8 @@
 (async function(){
 const token=sessionStorage.getItem('cotizador_token');if(!token){location='/';return}
+// Keepalive: evita que Render duerma mientras la app está abierta
+try { fetch('/health',{cache:'no-store'}).catch(()=>{}); } catch(_e){}
+setInterval(()=>{ try { fetch('/health',{cache:'no-store'}).catch(()=>{}); } catch(_e){} }, 30000);
 async function api(path,x){const r=await fetch(path,{method:x?'POST':'GET',cache:'no-store',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},body:x?JSON.stringify(x):undefined});const d=await r.json().catch(()=>({}));if(r.status===401){sessionStorage.clear();location='/';throw Error(d.detail||'Sesión inválida');}if(!r.ok)throw Error(d.detail||('Error '+r.status));return d}
 const isAPK=/CotizadorProApp/i.test(navigator.userAgent);
 const bar=document.createElement('div');bar.style=isAPK?'position:sticky;top:0;z-index:99999;background:#EEF4FA;color:#123;padding:env(safe-area-inset-top,0px) 2px 2px 2px;display:flex;gap:1px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #D7E3EE':'position:sticky;top:0;z-index:99999;background:#fff;color:#123;padding:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap';const status=document.createElement('span');status.textContent='Comprobando cuenta…';if(isAPK){status.style='flex:1 1 100%;font-size:10px;line-height:1;color:#4A647A;margin:0;padding:0 1px';}bar.append(status);document.body.prepend(bar);
