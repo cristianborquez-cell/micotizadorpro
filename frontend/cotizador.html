@@ -992,6 +992,8 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
             let watchdogIv = null;
             const startedAt = Date.now();
             let timedOut = false;
+            let lastProgressAt = Date.now();
+            const markProgress = () => { lastProgressAt = Date.now(); };
             const _agentRef = { render: null, getMsgs: null, getSitios: null };
             const renderFallbackSitios = () => {
                 try {
@@ -1025,9 +1027,22 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
             };
             const sitiosPre = obtenerSitiosBusqueda();
             const esGenericoNac = sitiosPre.length === 1 && !sitiosPre[0].dominio;
-            const _wdMs = esGenericoNac ? 90000 : 120000;
-            watchdog = setTimeout(forceTimeout, _wdMs);
-            watchdogIv = setInterval(() => { if (Date.now() - startedAt > _wdMs + 5000) forceTimeout(); }, 5000);
+            const _wdBaseMs = esGenericoNac ? 90000 : 120000;
+            const _wdHardMs = esGenericoNac ? 150000 : 180000;
+            let _wdCurrentMs = _wdBaseMs;
+            const _wdCheck = () => {
+                if (timedOut) return;
+                const now = Date.now();
+                const idle = now - lastProgressAt;
+                const elapsed = now - startedAt;
+                // adaptive: if there was recent progress, extend up to hard max
+                if (idle < 15000 && _wdCurrentMs < _wdHardMs) {
+                    _wdCurrentMs = Math.min(_wdHardMs, elapsed + 30000);
+                }
+                if (elapsed > _wdCurrentMs || elapsed > _wdHardMs) forceTimeout();
+            };
+            watchdog = setTimeout(forceTimeout, _wdHardMs + 5000);
+            watchdogIv = setInterval(_wdCheck, 5000);
             try {
                 const apiKey = '';
                 const queryBusqueda = enriquecerQuery(desc);
@@ -1053,13 +1068,13 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 _priceCache.delete(_cacheKey(desc, cacheKey));
                 const encontrados = [];
                 let completados = 0;
-                const actualizarProgreso = (nombre, estadoSitio) => {
+                const actualizarProgreso = (nombre, estadoSitio) => { markProgress();
                     const base = 'Buscando ' + completados + '/' + sitios.length;
                     estado.textContent = nombre ? (base + ': ' + nombre + (estadoSitio ? ' — ' + estadoSitio : '')) : base;
                 };
                 const mensajesAgente = [];
                 const renderParcial = () => { renderResultadosBusqueda(encontrados, desc, false, false, true); renderMensajesAgente(); };
-                const renderMensajesAgente = () => {
+                const renderMensajesAgente = () => { markProgress();
                     let box = document.getElementById('agenteBloqueoMsg');
                     if(!mensajesAgente.length){ if(box) box.innerHTML=''; return; }
                     if(!box){ box = document.createElement('div'); box.id='agenteBloqueoMsg'; contenedor.parentNode.insertBefore(box, contenedor.nextSibling); }
@@ -1074,7 +1089,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 _agentRef.render = renderMensajesAgente;
                 _agentRef.getMsgs = () => mensajesAgente;
                 _agentRef.getSitios = () => (typeof sitios!=='undefined'?sitios:[]);
-                const pushResultado = (tienda, raw) => {
+                const pushResultado = (tienda, raw) => { markProgress();
                     const obj = (raw && typeof raw === 'object') ? raw : {valor:Number(raw)||0, min:Number(raw)||0, med:Number(raw)||0, max:Number(raw)||0};
                     const valor = Number(obj.valor)||0;
                     if (obj.blocked && obj.agent_message) { const key=obj.agent_message+'|'+(obj.url||'')+'|'+tienda.nombre; if(!mensajesAgente.some(x=>x.key===key)){ mensajesAgente.push({key,msg:obj.agent_message+' ('+tienda.nombre+')', url:obj.url||'', tienda:tienda.nombre}); renderMensajesAgente(); } }
@@ -1517,13 +1532,63 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 const r = await buscarPrecioEnWorker(targetSearchUrl, 15000);
                 const vv = (r && typeof r==="object") ? (r.valor||0) : (Number(r)||0);
                 if (vv > 0) return (typeof r==="object" ? r : {valor:vv,min:vv,med:vv,max:vv});
-                return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'No pude extraer precios automáticamente. Puedes abrir el sitio y revisar el precio manualmente.', url:lastUrl};
+                // Point 3: hybrid local agent fallback
+                try {
+                    const local = await buscarConAgenteLocalHibrido(lastUrl || ('https://www.'+dominio+'/buscar?q='+encodeURIComponent(query)), query, 12000);
+                    if (local && (local.valor > 0 || local.agent_message)) return local;
+                } catch(_e) {}
+                return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'No pude extraer precios automáticamente. Puedes abrir el sitio para revisar, o ejecutar tools/local_price_agent.py (agente local híbrido) para buscar con tu IP residencial.', url:lastUrl};
             } catch(e) { console.warn(dominio+':', e.message); }
             return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'Tuve un problema al consultar este sitio. Puedes abrirlo manualmente.', url:`https://www.${dominio}/`};
         }
 
         
         
+
+        async function crearJobAgenteLocal(payload, timeoutMs=8000) {
+            try {
+                const token = sessionStorage.getItem('cotizador_token');
+                const r = await fetchWithTimeout('/api/agent/jobs', {
+                    method: 'POST',
+                    headers: {'Content-Type':'application/json', ...(token ? {'Authorization':'Bearer '+token} : {})},
+                    body: JSON.stringify({payload})
+                }, timeoutMs);
+                const d = await r.json().catch(()=>({}));
+                return d && d.ok && d.job ? d.job : null;
+            } catch(_e) { return null; }
+        }
+        async function consultarJobAgenteLocal(jobId, timeoutMs=5000) {
+            try {
+                const token = sessionStorage.getItem('cotizador_token');
+                const r = await fetchWithTimeout('/api/agent/jobs/' + encodeURIComponent(jobId), {
+                    headers: token ? {'Authorization':'Bearer '+token} : {}
+                }, timeoutMs);
+                const d = await r.json().catch(()=>({}));
+                return d && d.ok ? d.job : null;
+            } catch(_e) { return null; }
+        }
+        async function buscarConAgenteLocalHibrido(targetUrl, query, waitMs=12000) {
+            const job = await crearJobAgenteLocal({url: targetUrl, query: query || ''});
+            if (!job || !job.id) return null;
+            const started = Date.now();
+            while (Date.now() - started < waitMs) {
+                await new Promise(r => setTimeout(r, 2500));
+                const j = await consultarJobAgenteLocal(job.id);
+                if (j && j.status === 'done' && j.result) {
+                    const res = j.result;
+                    if (res.stats && Number(res.stats.valor) > 0) {
+                        const st = res.stats;
+                        const v = Number(st.valor)||0;
+                        return { valor:v, min:Number(st.min)||v, med:Number(st.med)||v, max:Number(st.max)||v, blocked:false, agent_message: res.agent_message || 'Precio encontrado por agente local híbrido.', url: res.url || targetUrl, source:'local_agent' };
+                    }
+                    if (res.agent_message) {
+                        return { valor:0,min:0,med:0,max:0, blocked: !!res.blocked, agent_message: res.agent_message, url: res.url || targetUrl, source:'local_agent' };
+                    }
+                }
+                if (j && j.status === 'error') break;
+            }
+            return { valor:0,min:0,med:0,max:0, blocked:false, agent_message:'Agente local híbrido no disponible o sin respuesta aún. Puedes ejecutar tools/local_price_agent.py en tu PC para usar tu IP residencial.', url: targetUrl, source:'local_agent_pending' };
+        }
         async function buscarConAgenteInterno(targetUrl, query, timeoutMs=15000) {
             try {
                 const token = sessionStorage.getItem('cotizador_token');
