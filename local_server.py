@@ -654,7 +654,17 @@ ID usuario: {row_get(u,'id')}
                         content = _custom_scrape(target, timeout=18)
                         return self.respond({'ok': True, 'content': content[:400_000], 'source': 'custom'})
                     except Exception as e:
-                        return self.respond({'detail': 'Error scraper custom: ' + str(e)[:220]}, 502)
+                        msg = str(e)
+                        blocked = any(k in msg.lower() for k in ['captcha', 'bloqueo', 'access denied', 'unusual traffic', '403', 'forbidden'])
+                        if blocked:
+                            return self.respond({
+                                'ok': False,
+                                'blocked': True,
+                                'reason': 'captcha_or_block',
+                                'detail': 'El sitio bloqueó el acceso automático (captcha/bloqueo).',
+                                'agent_message': 'Detecté un bloqueo/captcha en el sitio. No puedo saltarlo automáticamente, pero puedo ayudarte: abre el sitio, verifica el precio manualmente y escríbelo en el cotizador, o prueba con otra dirección web.'
+                            }, 200)
+                        return self.respond({'detail': 'Error scraper custom: ' + msg[:220]}, 502)
                 if p == '/api/send-email':
                     to_addr = (x.get('to') or '').strip()
                     subject = (x.get('subject') or 'Cotización').strip()[:200]
