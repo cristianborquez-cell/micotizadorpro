@@ -1068,7 +1068,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 _priceCache.delete(_cacheKey(desc, cacheKey));
                 const encontrados = [];
                 let completados = 0;
-                const actualizarProgreso = (nombre, estadoSitio) => { markProgress();
+                function actualizarProgreso(nombre, estadoSitio) { markProgress();
                     const base = 'Buscando ' + completados + '/' + sitios.length;
                     estado.textContent = nombre ? (base + ': ' + nombre + (estadoSitio ? ' — ' + estadoSitio : '')) : base;
                 };
