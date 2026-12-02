@@ -1252,7 +1252,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
             const accionesGlobal = (validos.length>0) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
                 <button type="button" class="btn" style="background:#16a34a" onclick="seleccionarPrecioBusqueda(${globalMin.min}, '${String(globalMin.tienda).replace(/'/g,"\\'")} (Menor)')">Usar menor global ($${formato(globalMin.min)})</button>
                 <button type="button" class="btn" style="background:#2563eb" onclick="seleccionarPrecioBusqueda(${globalMedVal}, '${String(globalMedItem.tienda).replace(/'/g,"\\'")} (Medio)')">Usar medio global ($${formato(globalMedVal)})</button>
-                ${validos.length>1 ? `<button type="button" class="btn" style="background:#dc2626" onclick="seleccionarPrecioBusqueda(${globalMax.max}, '${String(globalMax.tienda).replace(/'/g,"\\'")} (Mayor)')">Usar mayor global ($${formato(globalMax.max)})</button>` : ''}
+                <button type="button" class="btn" style="background:#dc2626" onclick="seleccionarPrecioBusqueda(${globalMax.max}, '${String(globalMax.tienda).replace(/'/g,"\\'")} (Mayor)')">Usar mayor global (${formato(globalMax.max)})</button>
             </div>` : '';
 
             contenedor.innerHTML = lista + accionesGlobal;
