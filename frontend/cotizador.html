@@ -1175,9 +1175,10 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                     _setCached(desc, cacheKey, encontrados);
                     renderResultadosBusqueda(encontrados, desc, false, false);
                 } else {
-                    const estimado = estimarPrecioPorAlgoritmo(desc);
-                    if (estimado > 0) {
-                        renderResultadosBusqueda([{ tienda: 'Estimación interna', key: 'estimado', valor: estimado, fuente: 'Algoritmo' }], desc, true, false);
+                    const est = estimarPrecioPorAlgoritmo(desc);
+                    const estObj = (est && typeof est==='object') ? est : {valor:Number(est)||0,min:Number(est)||0,med:Number(est)||0,max:Number(est)||0};
+                    if ((estObj.valor||0) > 0) {
+                        renderResultadosBusqueda([{ tienda: 'Estimación interna', key: 'estimado', valor: estObj.valor, min: estObj.min, med: estObj.med, max: estObj.max, fuente: 'Algoritmo' }], desc, true, false);
                     } else {
                         mejorCostoEncontrado = 0;
                         document.getElementById('errorPrecioProducto').classList.add('visible');
@@ -1248,7 +1249,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
             const allVals = validos.flatMap(r=>[r.min,r.med,r.max]).filter(v=>v>0).sort((a,b)=>a-b);
             const globalMedVal = allVals.length ? allVals[Math.floor(allVals.length/2)] : globalMin.min;
             const globalMedItem = validos.find(r=>[r.min,r.med,r.max].includes(globalMedVal)) || globalMin;
-            const accionesGlobal = (!esEstimacion && validos.length>0) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+            const accionesGlobal = (validos.length>0) ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
                 <button type="button" class="btn" style="background:#16a34a" onclick="seleccionarPrecioBusqueda(${globalMin.min}, '${String(globalMin.tienda).replace(/'/g,"\\'")} (Menor)')">Usar menor global ($${formato(globalMin.min)})</button>
                 <button type="button" class="btn" style="background:#2563eb" onclick="seleccionarPrecioBusqueda(${globalMedVal}, '${String(globalMedItem.tienda).replace(/'/g,"\\'")} (Medio)')">Usar medio global ($${formato(globalMedVal)})</button>
                 ${validos.length>1 ? `<button type="button" class="btn" style="background:#dc2626" onclick="seleccionarPrecioBusqueda(${globalMax.max}, '${String(globalMax.tienda).replace(/'/g,"\\'")} (Mayor)')">Usar mayor global ($${formato(globalMax.max)})</button>` : ''}
@@ -1666,55 +1667,55 @@ async function buscarGenericoChile(query, apiKey, timeoutMs=7000) {
             const q = query.toLowerCase();
             // Fotovoltaica / energía
             if (q.includes('panel') && (q.includes('solar') || q.includes('fotovolta'))) {
-                if (/6[0-9]{2}|7[0-9]{2}/.test(q)) return 149000;
-                if (/5[0-9]{2}/.test(q)) return 119000;
-                if (/4[0-9]{2}/.test(q)) return 99000;
-                return 109000;
+                if (/6[0-9]{2}|7[0-9]{2}/.test(q)) return {valor:149000,min:126650,med:149000,max:171350};
+                if (/5[0-9]{2}/.test(q)) return {valor:119000,min:101150,med:119000,max:136850};
+                if (/4[0-9]{2}/.test(q)) return {valor:99000,min:84150,med:99000,max:113850};
+                return {valor:109000,min:92650,med:109000,max:125350};
             }
             if (q.includes('inversor') || q.includes('inverter')) {
-                if (/10s*kw|10000/.test(q)) return 1290000;
-                if (/5s*kw|5000/.test(q)) return 689000;
-                if (/3s*kw|3000/.test(q)) return 459000;
-                if (/1s*kw|1000/.test(q)) return 249000;
-                return 550000;
+                if (/10s*kw|10000/.test(q)) return {valor:1290000,min:1096500,med:1290000,max:1483500};
+                if (/5s*kw|5000/.test(q)) return {valor:689000,min:585650,med:689000,max:792350};
+                if (/3s*kw|3000/.test(q)) return {valor:459000,min:390150,med:459000,max:527850};
+                if (/1s*kw|1000/.test(q)) return {valor:249000,min:211650,med:249000,max:286350};
+                return {valor:550000,min:467500,med:550000,max:632500};
             }
             if (q.includes('bateria') || q.includes('batería') || q.includes('litio') || q.includes('lifepo4')) {
-                if (q.includes('litio') || q.includes('lifepo4')) return 890000;
-                if (q.includes('gel') || q.includes('agm')) return 289000;
-                return 350000;
+                if (q.includes('litio') || q.includes('lifepo4')) return {valor:890000,min:756500,med:890000,max:1023500};
+                if (q.includes('gel') || q.includes('agm')) return {valor:289000,min:245650,med:289000,max:332350};
+                return {valor:350000,min:297500,med:350000,max:402500};
             }
-            if (q.includes('regulador') || q.includes('controlador') || q.includes('mppt')) return 89000;
-            if (q.includes('mc4') || q.includes('conector solar')) return 3500;
-            if (q.includes('estructura') || q.includes('riel') || q.includes('soporte solar')) return 75000;
+            if (q.includes('regulador') || q.includes('controlador') || q.includes('mppt')) return {valor:89000,min:75650,med:89000,max:102350};
+            if (q.includes('mc4') || q.includes('conector solar')) return {valor:3500,min:2980,med:3500,max:4020};
+            if (q.includes('estructura') || q.includes('riel') || q.includes('soporte solar')) return {valor:75000,min:63750,med:75000,max:86250};
             // Eléctrico
             if (q.includes('cable') || q.includes('conductor')) {
-                if (/1[.,]5/.test(q)) return 22900;
-                if (/2[.,]5/.test(q)) return 34900;
-                if (/4\b|4mm/.test(q)) return 58900;
-                if (/6\b|6mm/.test(q)) return 89900;
-                if (/10\b|10mm/.test(q)) return 149900;
-                return 28900;
+                if (/1[.,]5/.test(q)) return {valor:22900,min:19470,med:22900,max:26330};
+                if (/2[.,]5/.test(q)) return {valor:34900,min:29670,med:34900,max:40140};
+                if (/4\b|4mm/.test(q)) return {valor:58900,min:50070,med:58900,max:67740};
+                if (/6\b|6mm/.test(q)) return {valor:89900,min:76420,med:89900,max:103380};
+                if (/10\b|10mm/.test(q)) return {valor:149900,min:127420,med:149900,max:172390};
+                return {valor:28900,min:24570,med:28900,max:33240};
             }
-            if (q.includes('automático') || q.includes('automatico') || q.includes('breaker') || q.includes('disyuntor')) return 7990;
-            if (q.includes('tablero')) return 24990;
-            if (q.includes('canaleta') || q.includes('ducto')) return 4990;
-            if (q.includes('enchufe') || q.includes('interruptor')) return 2490;
-            if (q.includes('led') || q.includes('luminaria') || q.includes('ampolleta')) return 5990;
+            if (q.includes('automático') || q.includes('automatico') || q.includes('breaker') || q.includes('disyuntor')) return {valor:7990,min:6790,med:7990,max:9190};
+            if (q.includes('tablero')) return {valor:24990,min:21240,med:24990,max:28740};
+            if (q.includes('canaleta') || q.includes('ducto')) return {valor:4990,min:4240,med:4990,max:5740};
+            if (q.includes('enchufe') || q.includes('interruptor')) return {valor:2490,min:2120,med:2490,max:2860};
+            if (q.includes('led') || q.includes('luminaria') || q.includes('ampolleta')) return {valor:5990,min:5090,med:5990,max:6890};
             // Herramientas
-            if (q.includes('taladro')) return 49990;
-            if (q.includes('esmeril')) return 39990;
-            if (q.includes('sierra')) return 59990;
-            if (q.includes('martillo')) return 12990;
-            if (q.includes('destornillador') || q.includes('alicate')) return 8990;
+            if (q.includes('taladro')) return {valor:49990,min:42490,med:49990,max:57490};
+            if (q.includes('esmeril')) return {valor:39990,min:33990,med:39990,max:45990};
+            if (q.includes('sierra')) return {valor:59990,min:50990,med:59990,max:68990};
+            if (q.includes('martillo')) return {valor:12990,min:11040,med:12990,max:14940};
+            if (q.includes('destornillador') || q.includes('alicate')) return {valor:8990,min:7640,med:8990,max:10340};
             // Construcción
-            if (q.includes('cemento') || q.includes('hormigon')) return 4990;
-            if (q.includes('yeso') || q.includes('vulcanita')) return 8990;
-            if (q.includes('pintura')) return 18990;
-            if (q.includes('pvc') || q.includes('tubo')) return 6490;
-            if (q.includes('tornillo') || q.includes('perno')) return 2990;
-            if (q.includes('ceramica') || q.includes('porcelanato')) return 12990;
-            if (q.includes('instalacion') || q.includes('instalación') || q.includes('montaje')) return 150000;
-            return 0;
+            if (q.includes('cemento') || q.includes('hormigon')) return {valor:4990,min:4240,med:4990,max:5740};
+            if (q.includes('yeso') || q.includes('vulcanita')) return {valor:8990,min:7640,med:8990,max:10340};
+            if (q.includes('pintura')) return {valor:18990,min:16140,med:18990,max:21840};
+            if (q.includes('pvc') || q.includes('tubo')) return {valor:6490,min:5520,med:6490,max:7460};
+            if (q.includes('tornillo') || q.includes('perno')) return {valor:2990,min:2540,med:2990,max:3440};
+            if (q.includes('ceramica') || q.includes('porcelanato')) return {valor:12990,min:11040,med:12990,max:14940};
+            if (q.includes('instalacion') || q.includes('instalación') || q.includes('montaje')) return {valor:150000,min:127500,med:150000,max:172500};
+            return {valor:0,min:0,med:0,max:0};
         }
 
         function guardarHistorialPrecio(termino, precio, tienda, estimado) {
