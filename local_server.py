@@ -787,9 +787,11 @@ ID usuario: {row_get(u,'id')}
                                 providers = []
                                 # F1: DDG + Google best-effort
                                 providers.append(('ddg', 'https://html.duckduckgo.com/html/?q=' + q_enc))
+                                providers.append(('ddg_lite', 'https://lite.duckduckgo.com/lite/?q=' + q_enc))
                                 providers.append(('google', 'https://www.google.com/search?q=' + q_enc + '&hl=es-CL&gl=cl&num=10'))
-                                # F2: Startpage + Brave
+                                # F2: Startpage + Brave + Bing
                                 providers.append(('startpage', 'https://www.startpage.com/sp/search?query=' + q_enc + '&lui=spanish'))
+                                providers.append(('bing', 'https://www.bing.com/search?q=' + q_enc + '&setlang=es-CL'))
                                 brave_key = (os.environ.get('BRAVE_SEARCH_API_KEY') or '').strip()
                                 brave_api = None
                                 if brave_key:
@@ -797,40 +799,50 @@ ID usuario: {row_get(u,'id')}
                                 def _extract_links(html, provider):
                                     links = []
                                     if not html: return links
-                                    if provider == 'ddg':
-                                        for m in re.finditer(r'href="([^"]+)"[^>]*class="[^"]*result__a', html, re.I):
-                                            href = m.group(1)
-                                            if 'uddg=' in href:
-                                                try: href = unquote(href.split('uddg=')[1].split('&')[0])
-                                                except Exception: pass
+                                    if provider in ('ddg','ddg_lite'):
+                                        # href before class or class before href
+                                        for rx in [r'href="([^"]+)"[^>]*class="[^"]*result__a', r'class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"', r'href="([^"]*uddg=[^"]+)"']:
+                                            for m in re.finditer(rx, html, re.I):
+                                                href = m.group(1)
+                                                if 'uddg=' in href:
+                                                    try: href = unquote(href.split('uddg=')[1].split('&')[0])
+                                                    except Exception: pass
+                                                href = (href or '').replace('&amp;','&').strip()
+                                                if href.startswith('//'): href = 'https:' + href
+                                                if href.startswith('http') and 'duckduckgo.' not in href: links.append(href)
+                                        # lite/plain anchors
+                                        for m in re.finditer(r'<a[^>]+href="(https?://[^"]+)"', html, re.I):
+                                            href = m.group(1).replace('&amp;','&')
                                             if href.startswith('http') and 'duckduckgo.' not in href: links.append(href)
-                                    if provider in ('google','startpage','brave'):
+                                    if provider in ('google','startpage','brave','bing'):
                                         for m in re.finditer(r'href="(/url\?q=[^"]+)"', html):
                                             try:
                                                 href = unquote(m.group(1).split('/url?q=')[1].split('&')[0])
-                                                if href.startswith('http') and not any(x in href for x in ['google.','startpage.','brave.','youtube.','facebook.']): links.append(href)
+                                                if href.startswith('http') and not any(x in href for x in ['google.','startpage.','brave.','bing.com/search','microsoft.com','youtube.','facebook.']): links.append(href)
                                             except Exception: pass
                                         for m in re.finditer(r'href="(https?://[^"]+)"', html, re.I):
-                                            href = m.group(1)
-                                            if href.startswith('http') and not any(x in href for x in ['google.','startpage.','search.brave.','duckduckgo.','youtube.','facebook.','accounts.','support.']): links.append(href)
+                                            href = m.group(1).replace('&amp;','&')
+                                            if href.startswith('http') and not any(x in href for x in ['google.','startpage.','search.brave.','duckduckgo.','bing.com/search','microsoft.com','youtube.','facebook.','accounts.','support.','go.microsoft.com']): links.append(href)
                                     # generic fallback
                                     if not links:
                                         for m in re.finditer(r"https?://[^\s\"'<>]+", html):
-                                            href = m.group(0)
-                                            if not any(x in href for x in ['duckduckgo.','google.','startpage.','brave.com/search','bing.com']): links.append(href)
+                                            href = m.group(0).replace('&amp;','&')
+                                            if not any(x in href for x in ['duckduckgo.','google.','startpage.','brave.com/search','bing.com/search']): links.append(href)
                                     # clean + dedupe
                                     out=[]; seen=set()
+                                    bad_hosts = ['google.','gstatic.','duckduckgo.','startpage.','brave.com','bing.com','microsoft.com','facebook.','instagram.','youtube.','wikipedia.org','yahoo.']
                                     for u in links:
                                         try:
+                                            u = u.strip().rstrip('.,;')
                                             pu = urlparse(u)
                                             if pu.scheme not in ('http','https'): continue
                                             host=(pu.netloc or '').lower()
-                                            if not host or any(x in host for x in ['google.','gstatic.','duckduckgo.','startpage.','brave.com','facebook.','instagram.','youtube.']): continue
+                                            if not host or any(x in host for x in bad_hosts): continue
                                             key=host + pu.path[:80]
                                             if key in seen: continue
                                             seen.add(key); out.append(u)
                                         except Exception: continue
-                                    return out[:5]
+                                    return out[:8]
                                 real_candidates = []
                                 # Brave API (if available)
                                 if brave_api:
@@ -863,7 +875,7 @@ ID usuario: {row_get(u,'id')}
                                     if k in seen_u: continue
                                     seen_u.add(k); dedup.append((prov,u))
                                 # visit candidate pages fast
-                                for prov, link in dedup[:4]:
+                                for prov, link in dedup[:6]:
                                     try:
                                         lhtml = _custom_scrape_agent(link, timeout=7)
                                         stats_l = _extract_prices_agent(lhtml, query)
@@ -873,27 +885,55 @@ ID usuario: {row_get(u,'id')}
                                             target = link
                                             break
                                     except Exception:
-                                        continue
-                                # last resort: snippet prices from ddg page
+                                        # try jina reader fallback for product page
+                                        try:
+                                            rhtml = _custom_scrape_agent('https://r.jina.ai/' + link, timeout=10)
+                                            stats_r = _extract_prices_agent(rhtml, query)
+                                            if stats_r['valor'] > 0:
+                                                stats = stats_r
+                                                stats['source_hint'] = prov + '_jina'
+                                                target = link
+                                                break
+                                        except Exception:
+                                            continue
+                                # last resort: snippet prices from ddg pages
                                 if stats['valor'] == 0:
-                                    try:
-                                        ddg_html = _custom_scrape_agent('https://html.duckduckgo.com/html/?q=' + q_enc, timeout=8)
-                                        stats2 = _extract_prices_agent(ddg_html, query)
-                                        if stats2['valor'] > 0:
-                                            stats = stats2
-                                            stats['source_hint'] = 'ddg_snippet'
-                                    except Exception:
-                                        pass
+                                    for sn_url in ['https://html.duckduckgo.com/html/?q=' + q_enc, 'https://lite.duckduckgo.com/lite/?q=' + q_enc]:
+                                        try:
+                                            ddg_html = _custom_scrape_agent(sn_url, timeout=8)
+                                            stats2 = _extract_prices_agent(ddg_html, query)
+                                            if stats2['valor'] > 0:
+                                                stats = stats2
+                                                stats['source_hint'] = 'ddg_snippet'
+                                                # pick first real candidate as url if any
+                                                if dedup:
+                                                    target = dedup[0][1]
+                                                break
+                                        except Exception:
+                                            pass
+                                # store fallback candidates for manual review
+                                fallback_links = [u for _,u in dedup[:5]]
                             except Exception:
-                                pass
+                                fallback_links = []
                         safe_target = target
-                        if any(x in (safe_target or '').lower() for x in ['duckduckgo.com/html/?q=', 'google.com/search?', 'startpage.com/sp/search', 'search.brave.com/']):
+                        is_search_url = any(x in (safe_target or '').lower() for x in ['duckduckgo.com/html/?q=', 'duckduckgo.com/lite/?q=', 'google.com/search?', 'startpage.com/sp/search', 'search.brave.com/', 'bing.com/search?'])
+                        if is_search_url:
                             if stats.get('valor', 0) > 0 and stats.get('url'):
                                 safe_target = stats.get('url')
                             elif stats.get('valor', 0) == 0:
-                                safe_target = ''
-                        msg = 'Encontré precios en la web.' if stats['valor'] > 0 else 'Busqué en la web nacional, pero no pude confirmar un precio claro. Intenta con más detalle del producto.'
-                        return self.respond({'ok': True, 'source': 'agent_custom', 'url': safe_target, 'source_url': safe_target, 'stats': {**stats, 'url': safe_target}, 'agent_message': msg})
+                                # expose first real candidate link so user can open it manually
+                                fl = locals().get('fallback_links') or []
+                                safe_target = fl[0] if fl else ''
+                        # if still empty but we have candidates from this run
+                        if (not safe_target) and stats.get('valor', 0) == 0:
+                            fl = locals().get('fallback_links') or []
+                            if fl: safe_target = fl[0]
+                        # never leak raw ddg search url as final source
+                        if any(x in (safe_target or '').lower() for x in ['duckduckgo.com/html/?q=', 'duckduckgo.com/lite/?q=']):
+                            fl = locals().get('fallback_links') or []
+                            safe_target = fl[0] if fl else ''
+                        msg = 'Encontré precios en la web.' if stats['valor'] > 0 else ('Encontré sitios para revisar manualmente.' if safe_target else 'Busqué en la web nacional, pero no pude confirmar un precio claro. Intenta con más detalle del producto.')
+                        return self.respond({'ok': True, 'source': 'agent_custom', 'url': safe_target, 'source_url': safe_target, 'links': (locals().get('fallback_links') or [])[:5], 'stats': {**stats, 'url': safe_target}, 'agent_message': msg})
                     except Exception as e:
                         em = str(e)
                         blocked = any(k in em.lower() for k in ['captcha','bloqueo','access denied','unusual traffic','403','forbidden'])
