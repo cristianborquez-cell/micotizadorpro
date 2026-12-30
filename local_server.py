@@ -766,7 +766,7 @@ ID usuario: {row_get(u,'id')}
                                 'https://r.jina.ai/' + target,
                             ]:
                                 try:
-                                    rhtml = _custom_scrape_agent(reader_url, timeout=12)
+                                    rhtml = _custom_scrape_agent(reader_url, timeout=8)
                                     statsr = _extract_prices_agent(rhtml, query)
                                     if statsr['valor'] > 0:
                                         stats = statsr
@@ -788,7 +788,7 @@ ID usuario: {row_get(u,'id')}
                             except Exception:
                                 pass
                         msg = 'Revisé la página y encontré precios.' if stats['valor'] > 0 else 'Revisé la página, pero no pude identificar precios claros. Puedo ayudarte a abrirla y revisar manualmente.'
-                        return self.respond({'ok': True, 'source': 'agent_custom', 'url': target, 'stats': stats, 'agent_message': msg})
+                        return self.respond({'ok': True, 'source': 'agent_custom', 'url': target, 'source_url': target, 'stats': {**stats, 'url': target}, 'agent_message': msg})
                     except Exception as e:
                         em = str(e)
                         blocked = any(k in em.lower() for k in ['captcha','bloqueo','access denied','unusual traffic','403','forbidden'])
