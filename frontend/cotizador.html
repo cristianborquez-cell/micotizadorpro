@@ -1002,7 +1002,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                     if(!box){ box = document.createElement('div'); box.id='agenteBloqueoMsg'; contenedor.parentNode.insertBefore(box, contenedor.nextSibling); }
                     const existing = box.innerHTML || '';
                     const cards = sitios.filter(t=>t && t.dominio).map(t=>{
-                        const dom = String(t.dominio||'').trim(); const safeDom = dom.replace(/^https?:\/\//i,'').replace(/\/$/,''); const u = 'https://'+safeDom+'/';
+                        const dom = String(t.dominio||'').trim(); const safeDom = dom.replace(new RegExp('^https?://','i'),'').replace(new RegExp('/+$'),''); const u = 'https://'+safeDom+'/';
                         return '<div style="margin:8px 0;padding:12px 14px;border-radius:12px;background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a;line-height:1.45"><strong>🤖 Agente Cotizador:</strong> No pude extraer precio automático de <b>'+t.nombre+'</b>. <a href="'+u+'" target="_blank" rel="noopener" style="color:#1d4ed8;font-weight:700;text-decoration:underline">Abrir sitio</a><div style="margin-top:6px;font-size:.95em">Puedes revisar el precio en el sitio y cargarlo manualmente en "Precio Venta".</div></div>';
                     }).join('');
                     if(cards && !existing.includes('Abrir sitio')) box.innerHTML = existing + cards;
@@ -1087,7 +1087,11 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 const pushResultado = (tienda, raw) => { markProgress();
                     const obj = (raw && typeof raw === 'object') ? raw : {valor:Number(raw)||0, min:Number(raw)||0, med:Number(raw)||0, max:Number(raw)||0};
                     const valor = Number(obj.valor)||0;
-                    const fuenteUrl = (obj.url || obj.fuente_url || obj.source_url || (tienda.dominio ? ('https://'+String(tienda.dominio).replace(/^https?:\/\//i,'').replace(/\/$,'')) : '') || '');
+                                        let _dom = tienda.dominio ? String(tienda.dominio) : '';
+                    if (_dom.indexOf('https://') === 0) _dom = _dom.slice(8);
+                    else if (_dom.indexOf('http://') === 0) _dom = _dom.slice(7);
+                    while (_dom.endsWith('/')) _dom = _dom.slice(0, -1);
+                    const fuenteUrl = obj.url || obj.fuente_url || obj.source_url || (_dom ? ('https://' + _dom) : '') || '';
                     if (obj.blocked && obj.agent_message) { const key=obj.agent_message+'|'+(fuenteUrl||'')+'|'+tienda.nombre; if(!mensajesAgente.some(x=>x.key===key)){ mensajesAgente.push({key,msg:obj.agent_message+' ('+tienda.nombre+')', url:fuenteUrl||'', tienda:tienda.nombre}); renderMensajesAgente(); } }
                     if (valor > 0 && !encontrados.some(e => e.tienda === tienda.nombre && e.valor === valor)) {
                         const fuente = (tienda.tipo === 'ml' || tienda.key === 'mercadolibre') ? 'MercadoLibre' : 'Agente Cotizador';
@@ -1514,7 +1518,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
 
         async function buscarTiendaConProxy(query, dominio, apiKey, timeoutMs=8000) {
             try {
-                const dom = String(dominio||'').replace(/^https?:\/\//i,'').replace(/\/$/,'').replace(/^(?!www\.)/, 'www.').replace(/^www\.www\./i,'www.');
+                const dom = String(dominio||'').replace(new RegExp('^https?://','i'),'').replace(new RegExp('/+$'),'').replace(/^(?!www\.)/, 'www.').replace(/^www\.www\./i,'www.');
                 const qEnc = encodeURIComponent(query);
                 const qPlus = encodeURIComponent(query).replace(/%20/g,'+');
                 // 1) Agente Cotizador: intenta directo en URL de búsqueda del sitio (backend hace scraping + fallback DDG)
@@ -1535,7 +1539,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 if (lastMsg) return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:lastMsg, url:lastUrl, fuente_url:lastUrl};
                 return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'No se encontró precio automático. Revisa el sitio manualmente.', url:lastUrl, fuente_url:lastUrl};
             } catch(e) { console.warn(dominio+':', e && e.message); }
-            const safeDom = String(dominio||'').replace(/^https?:\/\//i,'').replace(/\/$,'').replace(/^(?!www\.)/, 'www.').replace(/^www\.www\./i,'www.');
+            let safeDom = String(dominio||'').replace(new RegExp('^https?://','i'),'').replace(new RegExp('/+$'),''); if(!safeDom.startsWith('www.')) safeDom='www.'+safeDom; safeDom=safeDom.replace(new RegExp('^www\\.www\\.','i'),'www.');
             return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'Error al consultar este sitio.', url:'https://'+safeDom+'/', fuente_url:'https://'+safeDom+'/'};
         }
 
