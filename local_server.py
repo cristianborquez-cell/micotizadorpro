@@ -785,13 +785,12 @@ ID usuario: {row_get(u,'id')}
                                 q_clean = (query + ' precio Chile').strip()
                                 q_enc = quote_plus(q_clean)
                                 providers = []
-                                # F1: DDG + Google best-effort
-                                providers.append(('ddg', 'https://html.duckduckgo.com/html/?q=' + q_enc))
+                                # Fast hybrid (F1+F2): prioritize sources that work from datacenter IPs
                                 providers.append(('ddg_lite', 'https://lite.duckduckgo.com/lite/?q=' + q_enc))
+                                providers.append(('ddg', 'https://html.duckduckgo.com/html/?q=' + q_enc))
+                                providers.append(('bing', 'https://www.bing.com/search?q=' + q_enc + '&setlang=es-CL&cc=cl'))
                                 providers.append(('google', 'https://www.google.com/search?q=' + q_enc + '&hl=es-CL&gl=cl&num=10'))
-                                # F2: Startpage + Brave + Bing
                                 providers.append(('startpage', 'https://www.startpage.com/sp/search?query=' + q_enc + '&lui=spanish'))
-                                providers.append(('bing', 'https://www.bing.com/search?q=' + q_enc + '&setlang=es-CL'))
                                 brave_key = (os.environ.get('BRAVE_SEARCH_API_KEY') or '').strip()
                                 brave_api = None
                                 if brave_key:
@@ -859,15 +858,32 @@ ID usuario: {row_get(u,'id')}
                                             if u.startswith('http'): real_candidates.append(('brave_api', u))
                                     except Exception:
                                         pass
-                                # HTML providers
-                                for name, surl in providers:
-                                    if len(real_candidates) >= 6: break
+                                # HTML providers (parallel, fast)
+                                import concurrent.futures as _cf
+                                def _fetch_provider(item):
+                                    name, surl = item
                                     try:
-                                        shtml = _custom_scrape_agent(surl, timeout=7)
-                                        for u in _extract_links(shtml, name):
-                                            real_candidates.append((name, u))
+                                        shtml = _custom_scrape_agent(surl, timeout=4)
+                                        return (name, _extract_links(shtml, name))
                                     except Exception:
-                                        continue
+                                        return (name, [])
+                                try:
+                                    with _cf.ThreadPoolExecutor(max_workers=4) as ex:
+                                        futs = [ex.submit(_fetch_provider, it) for it in providers[:4]]
+                                        for fut in _cf.as_completed(futs, timeout=8):
+                                            try:
+                                                name, links = fut.result(timeout=1)
+                                                for u in links:
+                                                    real_candidates.append((name, u))
+                                            except Exception:
+                                                pass
+                                except Exception:
+                                    for name, surl in providers[:3]:
+                                        try:
+                                            shtml = _custom_scrape_agent(surl, timeout=4)
+                                            for u in _extract_links(shtml, name): real_candidates.append((name, u))
+                                        except Exception:
+                                            continue
                                 # dedupe candidates
                                 seen_u=set(); dedup=[]
                                 for prov,u in real_candidates:
@@ -875,9 +891,9 @@ ID usuario: {row_get(u,'id')}
                                     if k in seen_u: continue
                                     seen_u.add(k); dedup.append((prov,u))
                                 # visit candidate pages fast
-                                for prov, link in dedup[:6]:
+                                for prov, link in dedup[:3]:
                                     try:
-                                        lhtml = _custom_scrape_agent(link, timeout=7)
+                                        lhtml = _custom_scrape_agent(link, timeout=5)
                                         stats_l = _extract_prices_agent(lhtml, query)
                                         if stats_l['valor'] > 0:
                                             stats = stats_l
@@ -887,7 +903,7 @@ ID usuario: {row_get(u,'id')}
                                     except Exception:
                                         # try jina reader fallback for product page
                                         try:
-                                            rhtml = _custom_scrape_agent('https://r.jina.ai/' + link, timeout=10)
+                                            rhtml = _custom_scrape_agent('https://r.jina.ai/' + link, timeout=6)
                                             stats_r = _extract_prices_agent(rhtml, query)
                                             if stats_r['valor'] > 0:
                                                 stats = stats_r
@@ -898,9 +914,9 @@ ID usuario: {row_get(u,'id')}
                                             continue
                                 # last resort: snippet prices from ddg pages
                                 if stats['valor'] == 0:
-                                    for sn_url in ['https://html.duckduckgo.com/html/?q=' + q_enc, 'https://lite.duckduckgo.com/lite/?q=' + q_enc]:
+                                    for sn_url in ['https://lite.duckduckgo.com/lite/?q=' + q_enc, 'https://html.duckduckgo.com/html/?q=' + q_enc]:
                                         try:
-                                            ddg_html = _custom_scrape_agent(sn_url, timeout=8)
+                                            ddg_html = _custom_scrape_agent(sn_url, timeout=5)
                                             stats2 = _extract_prices_agent(ddg_html, query)
                                             if stats2['valor'] > 0:
                                                 stats = stats2
