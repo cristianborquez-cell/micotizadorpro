@@ -886,7 +886,7 @@ ID usuario: {row_get(u,'id')}
                                         pass
                             except Exception:
                                 pass
-                                                safe_target = target
+                        safe_target = target
                         if any(x in (safe_target or '').lower() for x in ['duckduckgo.com/html/?q=', 'google.com/search?', 'startpage.com/sp/search', 'search.brave.com/']):
                             if stats.get('valor', 0) > 0 and stats.get('url'):
                                 safe_target = stats.get('url')
