@@ -858,7 +858,7 @@ ID usuario: {row_get(u,'id')}
                                             if u.startswith('http'): real_candidates.append(('brave_api', u))
                                     except Exception:
                                         pass
-                                # HTML providers (parallel, fast)
+                                # HTML providers (parallel, fast, bounded)
                                 import concurrent.futures as _cf
                                 def _fetch_provider(item):
                                     name, surl = item
@@ -868,20 +868,26 @@ ID usuario: {row_get(u,'id')}
                                     except Exception:
                                         return (name, [])
                                 try:
-                                    with _cf.ThreadPoolExecutor(max_workers=4) as ex:
-                                        futs = [ex.submit(_fetch_provider, it) for it in providers[:4]]
-                                        for fut in _cf.as_completed(futs, timeout=8):
+                                    ex = _cf.ThreadPoolExecutor(max_workers=3)
+                                    try:
+                                        futs = [ex.submit(_fetch_provider, it) for it in providers[:3]]
+                                        for fut in _cf.as_completed(futs, timeout=6):
                                             try:
-                                                name, links = fut.result(timeout=1)
+                                                name, links = fut.result(timeout=0.5)
                                                 for u in links:
                                                     real_candidates.append((name, u))
                                             except Exception:
                                                 pass
+                                            if len(real_candidates) >= 4:
+                                                break
+                                    finally:
+                                        ex.shutdown(wait=False, cancel_futures=True)
                                 except Exception:
-                                    for name, surl in providers[:3]:
+                                    for name, surl in providers[:2]:
                                         try:
                                             shtml = _custom_scrape_agent(surl, timeout=4)
                                             for u in _extract_links(shtml, name): real_candidates.append((name, u))
+                                            if len(real_candidates) >= 3: break
                                         except Exception:
                                             continue
                                 # dedupe candidates
@@ -890,10 +896,10 @@ ID usuario: {row_get(u,'id')}
                                     k=u.split('#')[0]
                                     if k in seen_u: continue
                                     seen_u.add(k); dedup.append((prov,u))
-                                # visit candidate pages fast
-                                for prov, link in dedup[:3]:
+                                # visit candidate pages fast (bounded)
+                                for prov, link in dedup[:2]:
                                     try:
-                                        lhtml = _custom_scrape_agent(link, timeout=5)
+                                        lhtml = _custom_scrape_agent(link, timeout=4)
                                         stats_l = _extract_prices_agent(lhtml, query)
                                         if stats_l['valor'] > 0:
                                             stats = stats_l
@@ -901,32 +907,19 @@ ID usuario: {row_get(u,'id')}
                                             target = link
                                             break
                                     except Exception:
-                                        # try jina reader fallback for product page
-                                        try:
-                                            rhtml = _custom_scrape_agent('https://r.jina.ai/' + link, timeout=6)
-                                            stats_r = _extract_prices_agent(rhtml, query)
-                                            if stats_r['valor'] > 0:
-                                                stats = stats_r
-                                                stats['source_hint'] = prov + '_jina'
-                                                target = link
-                                                break
-                                        except Exception:
-                                            continue
-                                # last resort: snippet prices from ddg pages
+                                        continue
+                                # last resort: snippet prices from ddg lite only (fast)
                                 if stats['valor'] == 0:
-                                    for sn_url in ['https://lite.duckduckgo.com/lite/?q=' + q_enc, 'https://html.duckduckgo.com/html/?q=' + q_enc]:
-                                        try:
-                                            ddg_html = _custom_scrape_agent(sn_url, timeout=5)
-                                            stats2 = _extract_prices_agent(ddg_html, query)
-                                            if stats2['valor'] > 0:
-                                                stats = stats2
-                                                stats['source_hint'] = 'ddg_snippet'
-                                                # pick first real candidate as url if any
-                                                if dedup:
-                                                    target = dedup[0][1]
-                                                break
-                                        except Exception:
-                                            pass
+                                    try:
+                                        ddg_html = _custom_scrape_agent('https://lite.duckduckgo.com/lite/?q=' + q_enc, timeout=4)
+                                        stats2 = _extract_prices_agent(ddg_html, query)
+                                        if stats2['valor'] > 0:
+                                            stats = stats2
+                                            stats['source_hint'] = 'ddg_snippet'
+                                            if dedup:
+                                                target = dedup[0][1]
+                                    except Exception:
+                                        pass
                                 # store fallback candidates for manual review
                                 fallback_links = [u for _,u in dedup[:5]]
                             except Exception:
