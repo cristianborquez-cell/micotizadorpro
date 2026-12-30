@@ -815,7 +815,7 @@ ID usuario: {row_get(u,'id')}
                                             if href.startswith('http') and not any(x in href for x in ['google.','startpage.','search.brave.','duckduckgo.','youtube.','facebook.','accounts.','support.']): links.append(href)
                                     # generic fallback
                                     if not links:
-                                        for m in re.finditer(r'https?://[^\s"'<>]+', html):
+                                        for m in re.finditer(r"https?://[^\s\"'<>]+", html):
                                             href = m.group(0)
                                             if not any(x in href for x in ['duckduckgo.','google.','startpage.','brave.com/search','bing.com']): links.append(href)
                                     # clean + dedupe
