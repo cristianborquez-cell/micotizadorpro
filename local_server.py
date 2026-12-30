@@ -898,8 +898,19 @@ ID usuario: {row_get(u,'id')}
                                 # skip candidate page visit for speed; return links for manual review
                                 # store fallback candidates for manual review
                                 fallback_links = [u for _,u in dedup[:5]]
+                                if not fallback_links:
+                                    # reliable manual-review links (real store searches)
+                                    qqq = quote_plus(query or q_clean)
+                                    fallback_links = [
+                                        'https://listado.mercadolibre.cl/' + (query or '').strip().replace(' ','-'),
+                                        'https://www.pcfactory.cl/buscar?buscar=' + qqq,
+                                        'https://www.falabella.com/falabella-cl/search?Ntt=' + qqq,
+                                        'https://www.paris.cl/search?q=' + qqq,
+                                        'https://www.ripley.cl/search/' + qqq,
+                                    ]
                             except Exception:
-                                fallback_links = []
+                                qqq = quote_plus((query or '').strip())
+                                fallback_links = ['https://listado.mercadolibre.cl/' + (query or '').strip().replace(' ','-'), 'https://www.pcfactory.cl/buscar?buscar=' + qqq] if (query or '').strip() else []
                         safe_target = target
                         is_search_url = any(x in (safe_target or '').lower() for x in ['duckduckgo.com/html/?q=', 'duckduckgo.com/lite/?q=', 'google.com/search?', 'startpage.com/sp/search', 'search.brave.com/', 'bing.com/search?'])
                         if is_search_url:
