@@ -858,38 +858,8 @@ ID usuario: {row_get(u,'id')}
                                             if u.startswith('http'): real_candidates.append(('brave_api', u))
                                     except Exception:
                                         pass
-                                # HTML providers (parallel, fast, bounded)
-                                import concurrent.futures as _cf
-                                def _fetch_provider(item):
-                                    name, surl = item
-                                    try:
-                                        shtml = _custom_scrape_agent(surl, timeout=4)
-                                        return (name, _extract_links(shtml, name))
-                                    except Exception:
-                                        return (name, [])
-                                try:
-                                    ex = _cf.ThreadPoolExecutor(max_workers=3)
-                                    try:
-                                        futs = [ex.submit(_fetch_provider, it) for it in providers[:3]]
-                                        for fut in _cf.as_completed(futs, timeout=6):
-                                            try:
-                                                name, links = fut.result(timeout=0.5)
-                                                for u in links:
-                                                    real_candidates.append((name, u))
-                                            except Exception:
-                                                pass
-                                            if len(real_candidates) >= 4:
-                                                break
-                                    finally:
-                                        ex.shutdown(wait=False, cancel_futures=True)
-                                except Exception:
-                                    for name, surl in providers[:2]:
-                                        try:
-                                            shtml = _custom_scrape_agent(surl, timeout=4)
-                                            for u in _extract_links(shtml, name): real_candidates.append((name, u))
-                                            if len(real_candidates) >= 3: break
-                                        except Exception:
-                                            continue
+                                # Skip slow provider fanout; use fast direct DDG-lite/Jina path below for speed.
+                                # (kept minimal to avoid Render timeouts)
                                 # dedupe candidates
                                 seen_u=set(); dedup=[]
                                 for prov,u in real_candidates:
@@ -925,18 +895,7 @@ ID usuario: {row_get(u,'id')}
                                                     seen_u.add(k); dedup.append((prov,u))
                                         except Exception:
                                             pass
-                                # visit only 1 candidate page max (bounded)
-                                if stats['valor'] == 0 and dedup:
-                                    prov, link = dedup[0]
-                                    try:
-                                        lhtml = _custom_scrape_agent(link, timeout=4)
-                                        stats_l = _extract_prices_agent(lhtml, query)
-                                        if stats_l['valor'] > 0:
-                                            stats = stats_l
-                                            stats['source_hint'] = prov
-                                            target = link
-                                    except Exception:
-                                        pass
+                                # skip candidate page visit for speed; return links for manual review
                                 # store fallback candidates for manual review
                                 fallback_links = [u for _,u in dedup[:5]]
                             except Exception:
