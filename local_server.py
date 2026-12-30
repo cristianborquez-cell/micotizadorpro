@@ -896,8 +896,38 @@ ID usuario: {row_get(u,'id')}
                                     k=u.split('#')[0]
                                     if k in seen_u: continue
                                     seen_u.add(k); dedup.append((prov,u))
-                                # visit candidate pages fast (bounded)
-                                for prov, link in dedup[:2]:
+                                # fast path: try snippet price/links from ddg lite first (with jina fallback)
+                                if stats['valor'] == 0:
+                                    ddg_html = ''
+                                    for ddg_fetch_url in ['https://lite.duckduckgo.com/lite/?q=' + q_enc, 'https://r.jina.ai/http://lite.duckduckgo.com/lite/?q=' + q_enc]:
+                                        try:
+                                            ddg_html = _custom_scrape_agent(ddg_fetch_url, timeout=6)
+                                            if ddg_html and len(ddg_html) > 80:
+                                                break
+                                        except Exception:
+                                            ddg_html = ''
+                                    if ddg_html:
+                                        try:
+                                            stats2 = _extract_prices_agent(ddg_html, query)
+                                            if stats2['valor'] > 0:
+                                                stats = stats2
+                                                stats['source_hint'] = 'ddg_snippet'
+                                                if dedup:
+                                                    target = dedup[0][1]
+                                            # harvest links from this page if we got none/few
+                                            if not dedup:
+                                                for u in _extract_links(ddg_html, 'ddg_lite'):
+                                                    real_candidates.append(('ddg_lite', u))
+                                                seen_u=set(); dedup=[]
+                                                for prov,u in real_candidates:
+                                                    k=u.split('#')[0]
+                                                    if k in seen_u: continue
+                                                    seen_u.add(k); dedup.append((prov,u))
+                                        except Exception:
+                                            pass
+                                # visit only 1 candidate page max (bounded)
+                                if stats['valor'] == 0 and dedup:
+                                    prov, link = dedup[0]
                                     try:
                                         lhtml = _custom_scrape_agent(link, timeout=4)
                                         stats_l = _extract_prices_agent(lhtml, query)
@@ -905,19 +935,6 @@ ID usuario: {row_get(u,'id')}
                                             stats = stats_l
                                             stats['source_hint'] = prov
                                             target = link
-                                            break
-                                    except Exception:
-                                        continue
-                                # last resort: snippet prices from ddg lite only (fast)
-                                if stats['valor'] == 0:
-                                    try:
-                                        ddg_html = _custom_scrape_agent('https://lite.duckduckgo.com/lite/?q=' + q_enc, timeout=4)
-                                        stats2 = _extract_prices_agent(ddg_html, query)
-                                        if stats2['valor'] > 0:
-                                            stats = stats2
-                                            stats['source_hint'] = 'ddg_snippet'
-                                            if dedup:
-                                                target = dedup[0][1]
                                     except Exception:
                                         pass
                                 # store fallback candidates for manual review
