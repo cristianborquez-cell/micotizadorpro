@@ -791,10 +791,10 @@ ID usuario: {row_get(u,'id')}
                                 providers.append(('bing', 'https://www.bing.com/search?q=' + q_enc + '&setlang=es-CL&cc=cl'))
                                 providers.append(('google', 'https://www.google.com/search?q=' + q_enc + '&hl=es-CL&gl=cl&num=10'))
                                 providers.append(('startpage', 'https://www.startpage.com/sp/search?query=' + q_enc + '&lui=spanish'))
-                                brave_key = (os.environ.get('BRAVE_SEARCH_API_KEY') or '').strip()
+                                brave_key = (os.environ.get('BRAVE_SEARCH_API_KEY') or os.environ.get('BRAVE_API_KEY') or '').strip()
                                 brave_api = None
                                 if brave_key:
-                                    brave_api = ('brave_api', 'https://api.search.brave.com/res/v1/web/search?q=' + q_enc + '&country=CL&search_lang=es')
+                                    brave_api = ('brave_api', 'https://api.search.brave.com/res/v1/web/search?q=' + q_enc + '&country=CL&search_lang=es&count=8')
                                 def _extract_links(html, provider):
                                     links = []
                                     if not html: return links
@@ -843,7 +843,7 @@ ID usuario: {row_get(u,'id')}
                                         except Exception: continue
                                     return out[:8]
                                 real_candidates = []
-                                # Brave API (if available)
+                                # Brave API (PRIORIDAD 1 si hay clave)
                                 if brave_api:
                                     try:
                                         req = _ur.Request(brave_api[1], headers={'Accept':'application/json','Accept-Encoding':'gzip, deflate','User-Agent':'Mozilla/5.0','X-Subscription-Token': brave_key}, method='GET')
@@ -853,13 +853,12 @@ ID usuario: {row_get(u,'id')}
                                         if 'gzip' in enc: raw = gzip.decompress(raw)
                                         elif 'deflate' in enc: raw = zlib.decompress(raw)
                                         j = json.loads(raw.decode('utf-8', errors='replace'))
-                                        for item in (((j.get('web') or {}).get('results')) or [])[:5]:
+                                        for item in (((j.get('web') or {}).get('results')) or [])[:8]:
                                             u = item.get('url') or ''
                                             if u.startswith('http'): real_candidates.append(('brave_api', u))
                                     except Exception:
                                         pass
-                                # Skip slow provider fanout; use fast direct DDG-lite/Jina path below for speed.
-                                # (kept minimal to avoid Render timeouts)
+                                # Skip slow provider fanout when no Brave; use fast direct DDG-lite/Jina path below.
                                 # dedupe candidates
                                 seen_u=set(); dedup=[]
                                 for prov,u in real_candidates:
@@ -867,7 +866,7 @@ ID usuario: {row_get(u,'id')}
                                     if k in seen_u: continue
                                     seen_u.add(k); dedup.append((prov,u))
                                 # fast path: try snippet price/links from ddg lite first (with jina fallback)
-                                if stats['valor'] == 0:
+                                if stats['valor'] == 0 and not brave_api:
                                     ddg_html = ''
                                     for ddg_fetch_url in ['https://lite.duckduckgo.com/lite/?q=' + q_enc, 'https://r.jina.ai/http://lite.duckduckgo.com/lite/?q=' + q_enc]:
                                         try:
@@ -895,7 +894,20 @@ ID usuario: {row_get(u,'id')}
                                                     seen_u.add(k); dedup.append((prov,u))
                                         except Exception:
                                             pass
-                                # skip candidate page visit for speed; return links for manual review
+                                # If Brave gave candidates (or we have candidates), try 1-2 fast page visits to extract real price
+                                if stats['valor'] == 0 and dedup:
+                                    max_visits = 2 if brave_api else 1
+                                    for prov, link in dedup[:max_visits]:
+                                        try:
+                                            lhtml = _custom_scrape_agent(link, timeout=5)
+                                            stats_l = _extract_prices_agent(lhtml, query)
+                                            if stats_l['valor'] > 0:
+                                                stats = stats_l
+                                                stats['source_hint'] = prov
+                                                target = link
+                                                break
+                                        except Exception:
+                                            continue
                                 # store fallback candidates for manual review
                                 fallback_links = [u for _,u in dedup[:5]]
                                 if not fallback_links:
