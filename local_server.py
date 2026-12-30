@@ -776,15 +776,47 @@ ID usuario: {row_get(u,'id')}
                                     pass
                         if stats['valor'] == 0 and query:
                             try:
-                                from urllib.parse import urlparse, quote_plus
+                                from urllib.parse import urlparse, quote_plus, unquote
                                 dom = urlparse(target).netloc.replace('www.','')
-                                dq = quote_plus((query + ' precio Chile ' + (('site:'+dom) if dom else '')).strip())
+                                q_clean = (query + ' precio Chile').strip()
+                                dq = quote_plus(q_clean)
                                 ddg_url = 'https://html.duckduckgo.com/html/?q=' + dq
                                 ddg_html = _custom_scrape_agent(ddg_url, timeout=8)
-                                stats2 = _extract_prices_agent(ddg_html, query)
-                                if stats2['valor'] > 0:
-                                    stats = stats2
-                                    stats['source_hint'] = 'ddg_snippet'
+                                # intentar extraer links reales de resultados DDG
+                                real_links = []
+                                for m in re.finditer(r'href="([^"]+)"[^>]*class="[^"]*result__a', ddg_html, re.I):
+                                    href = m.group(1)
+                                    if 'uddg=' in href:
+                                        try:
+                                            href = unquote(href.split('uddg=')[1].split('&')[0])
+                                        except Exception:
+                                            pass
+                                    if href.startswith('http') and 'duckduckgo.' not in href:
+                                        real_links.append(href)
+                                if not real_links:
+                                    for m in re.finditer(r'https?://[^s"'<>]+', ddg_html):
+                                        href = m.group(0)
+                                        if 'duckduckgo.' not in href and 'duck.com' not in href:
+                                            real_links.append(href)
+                                # probar primer link real
+                                for link in real_links[:2]:
+                                    try:
+                                        lhtml = _custom_scrape_agent(link, timeout=8)
+                                        stats_l = _extract_prices_agent(lhtml, query)
+                                        if stats_l['valor'] > 0:
+                                            stats = stats_l
+                                            stats['source_hint'] = 'ddg_result_link'
+                                            target = link
+                                            break
+                                    except Exception:
+                                        continue
+                                if stats['valor'] == 0:
+                                    stats2 = _extract_prices_agent(ddg_html, query)
+                                    if stats2['valor'] > 0:
+                                        stats = stats2
+                                        stats['source_hint'] = 'ddg_snippet'
+                                        if real_links:
+                                            target = real_links[0]
                             except Exception:
                                 pass
                         msg = 'Revisé la página y encontré precios.' if stats['valor'] > 0 else 'Revisé la página, pero no pude identificar precios claros. Puedo ayudarte a abrirla y revisar manualmente.'
