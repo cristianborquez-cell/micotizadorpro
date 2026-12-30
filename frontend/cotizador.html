@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="UTF-8">
@@ -402,7 +402,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 </div>
                 
                 <div id="campoProducto" class="campo-producto">
-                    <button class="btn-auto-search" id="btnAutoSearch" onclick="ejecutarBusquedaAutomatica()">⚡ BUSCAR PRECIOS EN TIENDAS DE CHILE</button>
+                    <button class="btn-auto-search" id="btnAutoSearch" onclick="ejecutarBusquedaAutomatica()">🤖 BUSCAR PRECIO (AGENTE COTIZADOR)</button>
                     
                     <div id="resultadosPrecios" style="margin:8px 0;padding:10px;background:#f8fbfd;border-radius:8px;font-size:0.9rem;"></div>
                     
@@ -1027,22 +1027,21 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
             };
             const sitiosPre = obtenerSitiosBusqueda();
             const esGenericoNac = sitiosPre.length === 1 && !sitiosPre[0].dominio;
-            const _wdBaseMs = esGenericoNac ? 90000 : 120000;
-            const _wdHardMs = esGenericoNac ? 150000 : 180000;
+            const _wdBaseMs = esGenericoNac ? 25000 : 30000;
+            const _wdHardMs = esGenericoNac ? 45000 : 60000;
             let _wdCurrentMs = _wdBaseMs;
             const _wdCheck = () => {
                 if (timedOut) return;
                 const now = Date.now();
                 const idle = now - lastProgressAt;
                 const elapsed = now - startedAt;
-                // adaptive: if there was recent progress, extend up to hard max
-                if (idle < 15000 && _wdCurrentMs < _wdHardMs) {
-                    _wdCurrentMs = Math.min(_wdHardMs, elapsed + 30000);
+                if (idle < 8000 && _wdCurrentMs < _wdHardMs) {
+                    _wdCurrentMs = Math.min(_wdHardMs, elapsed + 12000);
                 }
                 if (elapsed > _wdCurrentMs || elapsed > _wdHardMs) forceTimeout();
             };
-            watchdog = setTimeout(forceTimeout, _wdHardMs + 5000);
-            watchdogIv = setInterval(_wdCheck, 5000);
+            watchdog = setTimeout(forceTimeout, _wdHardMs + 3000);
+            watchdogIv = setInterval(_wdCheck, 3000);
             try {
                 const apiKey = '';
                 const queryBusqueda = enriquecerQuery(desc);
@@ -1050,19 +1049,15 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 let completados = 0;
                 const esGenerico = esGenericoNac;
                 if (esGenerico) {
-                    actualizarProgreso('', 'identificando top resultados web...');
-                    let topWeb = [];
-                    try { topWeb = await obtenerTopResultadosWeb(queryBusqueda, 5); } catch(_e) { topWeb = []; }
+                    actualizarProgreso('', 'Agente Cotizador buscando en Chile...');
                     const base = [
                         { nombre: 'MercadoLibre Chile', key: 'mercadolibre', dominio: '', prioridad: 1, tipo: 'ml' },
                         { nombre: 'Sodimac', key: 'sodimac', dominio: 'www.sodimac.cl', prioridad: 2, tipo: 'web' },
                         { nombre: 'Easy', key: 'easy', dominio: 'www.easy.cl', prioridad: 3, tipo: 'web' },
                         { nombre: 'Falabella', key: 'falabella', dominio: 'www.falabella.com', prioridad: 4, tipo: 'web' },
-                        { nombre: 'Paris', key: 'paris', dominio: 'www.paris.cl', prioridad: 5, tipo: 'web' }
+                        { nombre: 'Paris', key: 'paris', dominio: 'www.paris.cl', prioridad: 5, tipo: 'web' },
+                        { nombre: 'Ripley', key: 'ripley', dominio: 'simple.ripley.cl', prioridad: 6, tipo: 'web' }
                     ];
-                    const seenDom = new Set(base.map(b=>b.dominio).filter(Boolean));
-                    topWeb.forEach(t=>{ if(!seenDom.has(t.dominio)) { seenDom.add(t.dominio); base.push({ nombre: t.nombre, key: t.key, dominio: t.dominio, prioridad: 6, tipo:'web' }); } });
-                    base.push({ nombre: 'Búsqueda web Chile', key: 'generico', dominio: '', prioridad: 9, tipo: 'web' });
                     sitios = base;
                 }
                 const cacheKey = sitios.map(s=>s.key||s.dominio||'generico');
@@ -1092,24 +1087,25 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 const pushResultado = (tienda, raw) => { markProgress();
                     const obj = (raw && typeof raw === 'object') ? raw : {valor:Number(raw)||0, min:Number(raw)||0, med:Number(raw)||0, max:Number(raw)||0};
                     const valor = Number(obj.valor)||0;
-                    if (obj.blocked && obj.agent_message) { const key=obj.agent_message+'|'+(obj.url||'')+'|'+tienda.nombre; if(!mensajesAgente.some(x=>x.key===key)){ mensajesAgente.push({key,msg:obj.agent_message+' ('+tienda.nombre+')', url:obj.url||'', tienda:tienda.nombre}); renderMensajesAgente(); } }
+                    const fuenteUrl = (obj.url || obj.fuente_url || obj.source_url || (tienda.dominio ? ('https://'+String(tienda.dominio).replace(/^https?:\/\//i,'').replace(/\/$,'')) : '') || '');
+                    if (obj.blocked && obj.agent_message) { const key=obj.agent_message+'|'+(fuenteUrl||'')+'|'+tienda.nombre; if(!mensajesAgente.some(x=>x.key===key)){ mensajesAgente.push({key,msg:obj.agent_message+' ('+tienda.nombre+')', url:fuenteUrl||'', tienda:tienda.nombre}); renderMensajesAgente(); } }
                     if (valor > 0 && !encontrados.some(e => e.tienda === tienda.nombre && e.valor === valor)) {
-                        const fuente = (tienda.tipo === 'ml' || tienda.key === 'mercadolibre') ? 'MercadoLibre (API pública)' : 'Búsqueda web';
-                        encontrados.push({ tienda: tienda.nombre, key: tienda.key, valor, min:Number(obj.min)||valor, med:Number(obj.med)||valor, max:Number(obj.max)||valor, fuente });
+                        const fuente = (tienda.tipo === 'ml' || tienda.key === 'mercadolibre') ? 'MercadoLibre' : 'Agente Cotizador';
+                        encontrados.push({ tienda: tienda.nombre, key: tienda.key, valor, min:Number(obj.min)||valor, med:Number(obj.med)||valor, max:Number(obj.max)||valor, fuente, url: fuenteUrl });
                         renderParcial();
                     }
                 };
-                actualizarProgreso('', '');
+                actualizarProgreso('', 'Agente Cotizador iniciando búsqueda nacional...');
 
                 const mlSitios = sitios.filter(t => t.tipo === 'ml' || t.key === 'mercadolibre');
                 const webSitios = sitios.filter(t => !(t.tipo === 'ml' || t.key === 'mercadolibre'));
                 const mlPromises = mlSitios.map(async (tienda) => {
                     if (signal.aborted) return;
-                    actualizarProgreso(tienda.nombre, 'consultando...');
+                    actualizarProgreso(tienda.nombre, 'Agente Cotizador consultando...');
                     try {
                         const val = await Promise.race([
-                            buscarMercadoLibre(queryBusqueda, apiKey, 15000),
-                            new Promise(res => setTimeout(() => res(0), 20000)),
+                            buscarMercadoLibre(queryBusqueda, apiKey, 8000),
+                            new Promise(res => setTimeout(() => res(0), 12000)),
                             new Promise(res => { if (signal.aborted) return res(0); signal.addEventListener('abort', () => res(0), { once: true }); })
                         ]);
                         if (signal.aborted) return;
@@ -1124,13 +1120,13 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
 
                 const webPromises = webSitios.map(async (tienda) => {
                     if (signal.aborted) return;
-                    actualizarProgreso(tienda.nombre, 'consultando...');
+                    actualizarProgreso(tienda.nombre, 'Agente Cotizador consultando...');
                     try {
-                        const timeoutMs = esGenerico ? 10000 : 7000;
+                        const timeoutMs = esGenerico ? 8000 : 7000;
                         let tarea = tienda.dominio
                             ? buscarTiendaConProxy(queryBusqueda, tienda.dominio, apiKey, timeoutMs)
                             : buscarGenericoChile(queryBusqueda, apiKey, timeoutMs);
-                        const raceMs = esGenerico ? 30000 : 45000;
+                        const raceMs = esGenerico ? 12000 : 15000;
                         let _tareaRes = null;
                         const _tareaWrap = Promise.resolve(tarea).then(v=>{_tareaRes=v; return v;}).catch(e=>{_tareaRes=0; return 0;});
                         let val = await Promise.race([
@@ -1237,14 +1233,16 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 const isGlobalMax = r.tienda===globalMax.tienda && r.max===globalMax.max;
                 const tags = (isGlobalMin?'<span style="color:#16a34a;font-weight:700"> [MENOR GLOBAL]</span>':'') + (isGlobalMax && validos.length>1?'<span style="color:#dc2626;font-weight:700"> [MAYOR GLOBAL]</span>':'');
                 const priceBtns = prices.map(p=>`<button type="button" class="btn-mini" style="border:1px solid ${p.color};color:${p.color};background:#fff" onclick="seleccionarPrecioBusqueda(${p.val}, '${String(r.tienda).replace(/'/g,"\\'")} (${p.label})')">${p.label}: $${formato(p.val)}</button>`).join(' ');
+                const safeUrl = (r.url && /^https?:\/\//i.test(r.url)) ? r.url : '';
+                const sourceLink = safeUrl ? `<div style="margin-top:6px;font-size:.9em">📍 Fuente: <a href="${safeUrl}" target="_blank" rel="noopener" style="color:#2563eb;text-decoration:underline;word-break:break-all">${safeUrl}</a></div>` : '<div style="margin-top:6px;font-size:.9em;color:#64748b">📍 Fuente: no disponible</div>';
                 return `<div class="resultado-precio${esEstimacion?' estimado':''}" style="padding:10px;border:1px solid #ddd;border-radius:8px;margin:8px 0">
                     <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
                         <div><strong>${r.tienda}</strong> <small>(${r.fuente}${desdeCache?' · caché':''})</small>${tags}</div>
                     </div>
                     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${priceBtns}</div>
+                    ${sourceLink}
                 </div>`;
             };
-
             const lista = validos.map(card).join('');
             const allVals = validos.flatMap(r=>[r.min,r.med,r.max]).filter(v=>v>0).sort((a,b)=>a-b);
             const globalMedVal = allVals.length ? allVals[Math.floor(allVals.length/2)] : globalMin.min;
@@ -1482,22 +1480,26 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
 
         async function buscarMercadoLibre(query, apiKey, timeoutMs=15000) {
             const pickStats = (items) => {
-                const precios = [...new Set((items||[]).map(r => Number(r.price||0)).filter(p => p > 300))].sort((a,b)=>a-b);
-                if(!precios.length) return {valor:0,min:0,med:0,max:0};
+                const valid = (items||[]).filter(r => Number(r.price||0) > 300);
+                const precios = [...new Set(valid.map(r => Number(r.price||0)))].sort((a,b)=>a-b);
+                if(!precios.length) return {valor:0,min:0,med:0,max:0,url:''};
                 const min=precios[0], max=precios[precios.length-1], med=precios[Math.floor(precios.length/2)];
-                return {valor:min, min, med, max};
+                const best = valid.find(r => Number(r.price||0)===min) || valid[0] || {};
+                const url = best.permalink || best.url || '';
+                return {valor:min, min, med, max, url};
             };
             const q = encodeURIComponent(query);
             const apiUrl = `https://api.mercadolibre.com/sites/MLC/search?q=${q}&limit=10`;
+            const mlSearchUrl = `https://listado.mercadolibre.cl/${encodeURIComponent(query).replace(/%20/g,'-')}`;
             try {
                 const r = await fetchWithTimeout(apiUrl, {}, Math.min(4000, timeoutMs));
-                if (r.ok) { const d = await r.json(); const v = pickStats(d.results); if (v.valor) return v; }
+                if (r.ok) { const d = await r.json(); const v = pickStats(d.results); if (v.valor) return { ...v, url: v.url || mlSearchUrl }; }
             } catch(_e) {}
             try {
-                const content = await fetchViaBackend(apiUrl, Math.min(15000, timeoutMs));
+                const content = await fetchViaBackend(apiUrl, Math.min(10000, timeoutMs));
                 const d = JSON.parse(content);
                 const v = pickStats(d.results);
-                if (v.valor) return v;
+                if (v.valor) return { ...v, url: v.url || mlSearchUrl };
             } catch(_e) {}
             try {
                 const v = await buscarTiendaConProxy(query, 'listado.mercadolibre.cl', apiKey, Math.min(12000, timeoutMs));
@@ -1510,43 +1512,32 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
             return {valor:0,min:0,med:0,max:0};
         }
 
-        async function buscarTiendaConProxy(query, dominio, apiKey, timeoutMs=5000) {
+        async function buscarTiendaConProxy(query, dominio, apiKey, timeoutMs=8000) {
             try {
+                const dom = String(dominio||'').replace(/^https?:\/\//i,'').replace(/\/$/,'').replace(/^(?!www\.)/, 'www.').replace(/^www\.www\./i,'www.');
                 const qEnc = encodeURIComponent(query);
                 const qPlus = encodeURIComponent(query).replace(/%20/g,'+');
-                const urlsIntento = [
-                    `https://${String(dominio||'').replace(/^https?:\/\//i,'').replace(/\/$/,'').replace(/^(?!www\.)/, 'www.').replace(/^www\.www\./i,'www.')}/buscar?q=${qEnc}`,
-                ];
-                let lastBlocked = null;
+                // 1) Agente Cotizador: intenta directo en URL de búsqueda del sitio (backend hace scraping + fallback DDG)
+                const directUrl = `https://${dom}/search?Ntt=${qEnc}`;
+                const altUrl = `https://${dom}/s?q=${qEnc}`;
+                const ddgUrl = `https://duckduckgo.com/html/?q=site:${dom}+${qPlus}+precio+Chile`;
+                const urlsIntento = [directUrl, altUrl, ddgUrl];
                 let lastMsg = '';
-                let lastUrl = `https://${String(dominio||'').replace(/^https?:\/\//i,'').replace(/\/$/,'').replace(/^(?!www\.)/, 'www.').replace(/^www\.www\./i,'www.')}/buscar?q=${qEnc}`;
+                let lastUrl = directUrl;
                 for (const u of urlsIntento) {
-                    const agent = await buscarConAgenteInterno(u, query, 16000);
-                    if (agent && agent.valor > 0) return agent;
-                    if (agent && agent.blocked) { lastBlocked = agent; lastMsg = agent.agent_message||lastMsg; lastUrl = agent.url||u; }
-                    else if (agent && agent.agent_message) { lastMsg = agent.agent_message; lastUrl = agent.url||u; }
+                    if (!u) continue;
+                    const agent = await buscarConAgenteInterno(u, query, Math.min(timeoutMs, 10000));
+                    if (agent && agent.valor > 0) return { ...agent, url: agent.url || u, fuente_url: agent.url || u };
+                    if (agent && agent.blocked) { lastMsg = agent.agent_message || lastMsg; lastUrl = agent.url || u; /* sigue con siguiente fuente */ }
+                    else if (agent && agent.agent_message) { lastMsg = agent.agent_message; lastUrl = agent.url || u; }
+                    else { lastUrl = agent && agent.url ? agent.url : u; }
                 }
-                const targetSearchUrl = `https://duckduckgo.com/html/?q=site:${dominio}+${qPlus}+precio+Chile`;
-                const agent2 = await buscarConAgenteInterno(targetSearchUrl, query, 16000);
-                if (agent2 && (agent2.valor > 0 || agent2.blocked)) return agent2;
-                if (agent2 && agent2.agent_message) { lastMsg = agent2.agent_message; lastUrl = agent2.url||targetSearchUrl; }
-                if (lastBlocked) return lastBlocked;
-                if (lastMsg) return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:lastMsg, url:lastUrl};
-                const r = await buscarPrecioEnWorker(targetSearchUrl, 15000);
-                const vv = (r && typeof r==="object") ? (r.valor||0) : (Number(r)||0);
-                if (vv > 0) return (typeof r==="object" ? r : {valor:vv,min:vv,med:vv,max:vv});
-                // Point 3: hybrid local agent fallback
-                try {
-                    const local = await buscarConAgenteLocalHibrido(lastUrl || ('https://'+String(dominio||'').replace(/^https?:\/\//i,'').replace(/^www\./i,'').replace(/\/$/,'')+'/'), query, 12000);
-                    if (local && (local.valor > 0 || local.agent_message)) return local;
-                } catch(_e) {}
-                return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'No pude extraer precios automáticamente. Puedes abrir el sitio para revisar, o ejecutar tools/local_price_agent.py (agente local híbrido) para buscar con tu IP residencial.', url:lastUrl};
-            } catch(e) { console.warn(dominio+':', e.message); }
-            return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'Tuve un problema al consultar este sitio. Puedes abrirlo manualmente.', url:`https://${String(dominio||'').replace(/^https?:\/\//i,'').replace(/\/$/,'').replace(/^(?!www\.)/, 'www.').replace(/^www\.www\./i,'www.')}/`};
+                if (lastMsg) return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:lastMsg, url:lastUrl, fuente_url:lastUrl};
+                return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'No se encontró precio automático. Revisa el sitio manualmente.', url:lastUrl, fuente_url:lastUrl};
+            } catch(e) { console.warn(dominio+':', e && e.message); }
+            const safeDom = String(dominio||'').replace(/^https?:\/\//i,'').replace(/\/$,'').replace(/^(?!www\.)/, 'www.').replace(/^www\.www\./i,'www.');
+            return {valor:0,min:0,med:0,max:0, blocked:false, agent_message:'Error al consultar este sitio.', url:'https://'+safeDom+'/', fuente_url:'https://'+safeDom+'/'};
         }
-
-        
-        
 
         async function crearJobAgenteLocal(payload, timeoutMs=8000) {
             try {
@@ -1651,16 +1642,14 @@ async function obtenerTopResultadosWeb(query, max=5) {
             }
             return encontrados.slice(0, max);
         }
-async function buscarGenericoChile(query, apiKey, timeoutMs=7000) {
+async function buscarGenericoChile(query, apiKey, timeoutMs=8000) {
             try {
-                const targetSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}+precio+Chile`;
-                const agent = await buscarConAgenteInterno(targetSearchUrl, query, 16000);
-                if (agent && (agent.valor > 0 || agent.blocked)) return agent;
-                const r = await buscarPrecioEnWorker(targetSearchUrl, 45000);
-                const vv = (r && typeof r==="object") ? (r.valor||0) : (Number(r)||0);
-                if (vv > 0) return (typeof r==="object" ? r : {valor:vv,min:vv,med:vv,max:vv});
-            } catch(e) { console.warn('Genérico:', e.message); }
-            return 0;
+                const targetSearchUrl = `https://duckduckgo.com/html/?q=${encodeURIComponent(query + ' precio Chile comprar')}`;
+                const agent = await buscarConAgenteInterno(targetSearchUrl, query, Math.min(timeoutMs, 10000));
+                if (agent && agent.valor > 0) return { ...agent, url: agent.url || targetSearchUrl, fuente_url: agent.url || targetSearchUrl };
+                if (agent && agent.agent_message) return { ...agent, url: agent.url || targetSearchUrl, fuente_url: agent.url || targetSearchUrl };
+            } catch(e) { console.warn('Generico:', e && e.message); }
+            return {valor:0,min:0,med:0,max:0,blocked:false,agent_message:'Sin resultado automático en búsqueda web.',url:''};
         }
 
         function estimarPrecioPorAlgoritmo(query) {
