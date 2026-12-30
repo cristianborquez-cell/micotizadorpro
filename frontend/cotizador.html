@@ -1070,31 +1070,42 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                     if(!mensajesAgente.length){ if(box) box.innerHTML=''; return; }
                     if(!box){ box = document.createElement('div'); box.id='agenteBloqueoMsg'; contenedor.parentNode.insertBefore(box, contenedor.nextSibling); }
                     box.innerHTML = mensajesAgente.map(m=>{
-                        let safeUrl = m.url || ''; try { const u = new URL(safeUrl, location.href); if (/\/buscar\?|\/search\?|\/catalogsearch|\/busqueda/i.test(u.pathname+u.search)) { safeUrl = u.origin + '/'; } } catch(_e) { if(safeUrl) { try { safeUrl = new URL(safeUrl).origin + '/'; } catch(_e2){} } } const isSearchEngine = /duckduckgo\.com|google\.com\/search|bing\.com\/search/i.test(safeUrl||''); const link = (safeUrl && !isSearchEngine) ? ` <a href="${safeUrl}" target="_blank" rel="noopener" style="color:#b45309;font-weight:700;text-decoration:underline">Abrir sitio</a>` : '';
-                        return `<div style="margin:8px 0;padding:12px 14px;border-radius:12px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;line-height:1.45">
-                            <div><strong>🤖 Agente Cotizador:</strong> ${m.msg}</div>
-                            <div style="margin-top:6px;font-size:.95em">Puedo ayudarte a continuar: revisa el precio en el sitio y escríbelo manualmente en "Precio Venta".${link}</div>
-                        </div>`;
+                        const clean = (u) => { try { const x=new URL(u, location.href); if(!/^https?:$/i.test(x.protocol)) return ''; if(/duckduckgo\.com|google\.com\/search|bing\.com\/search|startpage\.com\/sp\/search|search\.brave\.com/i.test(x.href)) return ''; return x.href; } catch(_e){ return ''; } };
+                        const all = [...(Array.isArray(m.links)?m.links:[]), m.url].map(clean).filter(Boolean);
+                        const seen = new Set(); const uniq=[]; for(const u of all){ const k=u.replace(/\/$/,''); if(seen.has(k)) continue; seen.add(k); uniq.push(u); }
+                        const linksHtml = uniq.length ? '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:8px">' + uniq.slice(0,4).map((u,i)=>{ let host=u; try{host=new URL(u).hostname.replace(/^www\./,'');}catch(_e){} return '<a href="'+u+'" target="_blank" rel="noopener" style="display:inline-block;padding:6px 10px;border-radius:8px;background:#fff;border:1px solid #fdba74;color:#b45309;font-weight:700;text-decoration:none">'+(i===0?'Abrir sitio':'Abrir '+host)+'</a>'; }).join('') + '</div>' : '';
+                        return '<div style="margin:8px 0;padding:12px 14px;border-radius:12px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;line-height:1.45">'
+                            + '<div><strong>🤖 Agente Cotizador:</strong> ' + m.msg + '</div>'
+                            + '<div style="margin-top:6px;font-size:.95em">Puedo ayudarte a continuar: revisa el precio en el sitio y escríbelo manualmente en "Precio Venta".</div>'
+                            + linksHtml
+                            + '</div>';
                     }).join('');
                 };
                 _agentRef.render = renderMensajesAgente;
                 _agentRef.getMsgs = () => mensajesAgente;
                 _agentRef.getSitios = () => (typeof sitios!=='undefined'?sitios:[]);
                 const pushResultado = (tienda, raw) => { markProgress();
-                    const obj = (raw && typeof raw === 'object') ? raw : {valor:Number(raw)||0, min:Number(raw)||0, med:Number(raw)||0, max:Number(raw)||0};
-                    const valor = Number(obj.valor)||0;
-                                        let _dom = tienda.dominio ? String(tienda.dominio) : '';
-                    if (_dom.indexOf('https://') === 0) _dom = _dom.slice(8);
-                    else if (_dom.indexOf('http://') === 0) _dom = _dom.slice(7);
-                    while (_dom.endsWith('/')) _dom = _dom.slice(0, -1);
-                    const fuenteUrl = obj.url || obj.fuente_url || obj.source_url || (_dom ? ('https://' + _dom) : '') || '';
-                    if (obj.blocked && obj.agent_message) { const key=obj.agent_message+'|'+(fuenteUrl||'')+'|'+tienda.nombre; if(!mensajesAgente.some(x=>x.key===key)){ mensajesAgente.push({key,msg:obj.agent_message+' ('+tienda.nombre+')', url:fuenteUrl||'', tienda:tienda.nombre}); renderMensajesAgente(); } }
-                    if (valor > 0 && !encontrados.some(e => e.tienda === tienda.nombre && e.valor === valor)) {
-                        const fuente = (tienda.tipo === 'ml' || tienda.key === 'mercadolibre') ? 'MercadoLibre' : 'Agente Cotizador';
-                        encontrados.push({ tienda: tienda.nombre, key: tienda.key, valor, min:Number(obj.min)||valor, med:Number(obj.med)||valor, max:Number(obj.max)||valor, fuente, url: fuenteUrl });
-                        renderParcial();
-                    }
-                };
+                        const obj = (raw && typeof raw === 'object') ? raw : {valor:Number(raw)||0, min:Number(raw)||0, med:Number(raw)||0, max:Number(raw)||0};
+                        const valor = Number(obj.valor)||0;
+                                            let _dom = tienda.dominio ? String(tienda.dominio) : '';
+                        if (_dom.indexOf('https://') === 0) _dom = _dom.slice(8);
+                        else if (_dom.indexOf('http://') === 0) _dom = _dom.slice(7);
+                        while (_dom.endsWith('/')) _dom = _dom.slice(0, -1);
+                        const links = Array.isArray(obj.links) ? obj.links.filter(u=>typeof u==='string' && /^https?:/i.test(u)) : [];
+                        const fuenteUrl = obj.url || obj.fuente_url || obj.source_url || links[0] || (_dom ? ('https://' + _dom) : '') || '';
+                        if (obj.agent_message || (links.length && valor===0)) {
+                            const msgText = obj.agent_message || (links.length ? 'Encontré sitios para revisar manualmente.' : '');
+                            if (msgText) {
+                                const key=msgText+'|'+(fuenteUrl||'')+'|'+tienda.nombre;
+                                if(!mensajesAgente.some(x=>x.key===key)){ mensajesAgente.push({key,msg:msgText+' ('+tienda.nombre+')', url:fuenteUrl||'', links, tienda:tienda.nombre}); renderMensajesAgente(); }
+                            }
+                        } else if (obj.blocked) { const key=(obj.agent_message||'bloqueado')+'|'+(fuenteUrl||'')+'|'+tienda.nombre; if(!mensajesAgente.some(x=>x.key===key)){ mensajesAgente.push({key,msg:(obj.agent_message||'Bloqueado')+' ('+tienda.nombre+')', url:fuenteUrl||'', links, tienda:tienda.nombre}); renderMensajesAgente(); } }
+                        if (valor > 0 && !encontrados.some(e => e.tienda === tienda.nombre && e.valor === valor)) {
+                            const fuente = (tienda.tipo === 'ml' || tienda.key === 'mercadolibre') ? 'MercadoLibre' : 'Agente Cotizador';
+                            encontrados.push({ tienda: tienda.nombre, key: tienda.key, valor, min:Number(obj.min)||valor, med:Number(obj.med)||valor, max:Number(obj.max)||valor, fuente, url: fuenteUrl });
+                            renderParcial();
+                        }
+                    };
                 actualizarProgreso('', 'Agente Cotizador iniciando búsqueda nacional...');
 
                 const mlSitios = sitios.filter(t => t.tipo === 'ml' || t.key === 'mercadolibre');
@@ -1592,15 +1603,17 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                     body: JSON.stringify({url: targetUrl, query: query || ''})
                 }, timeoutMs);
                 const d = await r.json().catch(()=>({}));
-                if (d && d.blocked) return { valor:0,min:0,med:0,max:0, blocked:true, agent_message:d.agent_message||'', url:d.url||targetUrl };
+                const links = Array.isArray(d && d.links) ? d.links.filter(u=>typeof u==='string' && /^https?:/i.test(u) && !/duckduckgo\.com|google\.com\/search|startpage\.com\/sp\/search|search\.brave\.com|bing\.com\/search/i.test(u)) : [];
+                const bestUrl = (d && d.url && !/duckduckgo\.com\/html\/\?q=|duckduckgo\.com\/lite\/\?q=|google\.com\/search|startpage\.com\/sp\/search|search\.brave\.com|bing\.com\/search/i.test(d.url)) ? d.url : (links[0]||'');
+                if (d && d.blocked) return { valor:0,min:0,med:0,max:0, blocked:true, agent_message:d.agent_message||'', url:bestUrl||targetUrl, links };
                 if (d && d.ok && d.stats) {
                     const st = d.stats;
                     const v = Number(st.valor)||0;
-                    return { valor:v, min:Number(st.min)||v, med:Number(st.med)||v, max:Number(st.max)||v, blocked:false, agent_message:d.agent_message||'', url:d.url||targetUrl };
+                    return { valor:v, min:Number(st.min)||v, med:Number(st.med)||v, max:Number(st.max)||v, blocked:false, agent_message:d.agent_message||'', url:bestUrl, links };
                 }
-                return { valor:0,min:0,med:0,max:0, blocked:false, agent_message:'', url:targetUrl };
+                return { valor:0,min:0,med:0,max:0, blocked:false, agent_message:(d&&d.agent_message)||'', url:bestUrl, links };
             } catch(e) {
-                return { valor:0,min:0,med:0,max:0, blocked:false, agent_message:'', url:targetUrl };
+                return { valor:0,min:0,med:0,max:0, blocked:false, agent_message:'', url:'' , links:[]};
             }
         }
 async function obtenerTopResultadosWeb(query, max=5) {
