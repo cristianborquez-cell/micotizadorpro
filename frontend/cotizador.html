@@ -1049,14 +1049,11 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 let completados = 0;
                 const esGenerico = esGenericoNac;
                 if (esGenerico) {
-                    actualizarProgreso('', 'Agente Cotizador buscando en Chile...');
+                    actualizarProgreso('', 'Agente Cotizador buscando en Chile (nacional)...');
                     const base = [
                         { nombre: 'MercadoLibre Chile', key: 'mercadolibre', dominio: '', prioridad: 1, tipo: 'ml' },
-                        { nombre: 'Sodimac', key: 'sodimac', dominio: 'www.sodimac.cl', prioridad: 2, tipo: 'web' },
-                        { nombre: 'Easy', key: 'easy', dominio: 'www.easy.cl', prioridad: 3, tipo: 'web' },
-                        { nombre: 'Falabella', key: 'falabella', dominio: 'www.falabella.com', prioridad: 4, tipo: 'web' },
-                        { nombre: 'Paris', key: 'paris', dominio: 'www.paris.cl', prioridad: 5, tipo: 'web' },
-                        { nombre: 'Ripley', key: 'ripley', dominio: 'simple.ripley.cl', prioridad: 6, tipo: 'web' }
+                        { nombre: 'Web Chile (Agente)', key: 'web_cl_1', dominio: '', prioridad: 2, tipo: 'web_generico' },
+                        { nombre: 'Web Chile (Agente 2)', key: 'web_cl_2', dominio: '', prioridad: 3, tipo: 'web_generico' }
                     ];
                     sitios = base;
                 }
@@ -1129,7 +1126,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                         const timeoutMs = esGenerico ? 8000 : 7000;
                         let tarea = tienda.dominio
                             ? buscarTiendaConProxy(queryBusqueda, tienda.dominio, apiKey, timeoutMs)
-                            : buscarGenericoChile(queryBusqueda, apiKey, timeoutMs);
+                            : buscarGenericoChile(queryBusqueda + (tienda.key==='web_cl_2' ? ' tienda' : ''), apiKey, timeoutMs);
                         const raceMs = esGenerico ? 12000 : 15000;
                         let _tareaRes = null;
                         const _tareaWrap = Promise.resolve(tarea).then(v=>{_tareaRes=v; return v;}).catch(e=>{_tareaRes=0; return 0;});
@@ -1648,12 +1645,22 @@ async function obtenerTopResultadosWeb(query, max=5) {
         }
 async function buscarGenericoChile(query, apiKey, timeoutMs=8000) {
             try {
-                const targetSearchUrl = `https://duckduckgo.com/html/?q=${encodeURIComponent(query + ' precio Chile comprar')}`;
-                const agent = await buscarConAgenteInterno(targetSearchUrl, query, Math.min(timeoutMs, 10000));
-                if (agent && agent.valor > 0) return { ...agent, url: agent.url || targetSearchUrl, fuente_url: agent.url || targetSearchUrl };
-                if (agent && agent.agent_message) return { ...agent, url: agent.url || targetSearchUrl, fuente_url: agent.url || targetSearchUrl };
+                const q = (query || '').trim();
+                const urls = [
+                    `https://duckduckgo.com/html/?q=${encodeURIComponent(q + ' precio Chile comprar')}`,
+                    `https://html.duckduckgo.com/html/?q=${encodeURIComponent(q + ' precio CL site:.cl')}`
+                ];
+                for (const targetSearchUrl of urls) {
+                    const agent = await buscarConAgenteInterno(targetSearchUrl, q, Math.min(timeoutMs, 9000));
+                    if (agent && agent.valor > 0) return { ...agent, url: agent.url || targetSearchUrl, fuente_url: agent.url || targetSearchUrl, fuente: 'Agente Cotizador (web nacional)' };
+                    if (agent && agent.agent_message && !agent.blocked) {
+                        // guarda mensaje pero sigue intentando otra variante
+                        var _lastAgent = { ...agent, url: agent.url || targetSearchUrl, fuente_url: agent.url || targetSearchUrl };
+                    }
+                }
+                if (typeof _lastAgent !== 'undefined' && _lastAgent) return _lastAgent;
             } catch(e) { console.warn('Generico:', e && e.message); }
-            return {valor:0,min:0,med:0,max:0,blocked:false,agent_message:'Sin resultado automático en búsqueda web.',url:''};
+            return {valor:0,min:0,med:0,max:0,blocked:false,agent_message:'Sin resultado automático en búsqueda web nacional.',url:''};
         }
 
         function estimarPrecioPorAlgoritmo(query) {
