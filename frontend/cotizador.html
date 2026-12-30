@@ -1071,7 +1071,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                     if(!mensajesAgente.length){ if(box) box.innerHTML=''; return; }
                     if(!box){ box = document.createElement('div'); box.id='agenteBloqueoMsg'; contenedor.parentNode.insertBefore(box, contenedor.nextSibling); }
                     box.innerHTML = mensajesAgente.map(m=>{
-                        let safeUrl = m.url || ''; try { const u = new URL(safeUrl, location.href); if (/\/buscar\?|\/search\?|\/catalogsearch|\/busqueda/i.test(u.pathname+u.search)) { safeUrl = u.origin + '/'; } } catch(_e) { if(safeUrl) { try { safeUrl = new URL(safeUrl).origin + '/'; } catch(_e2){} } } const link = safeUrl ? ` <a href="${safeUrl}" target="_blank" rel="noopener" style="color:#b45309;font-weight:700;text-decoration:underline">Abrir sitio</a>` : '';
+                        let safeUrl = m.url || ''; try { const u = new URL(safeUrl, location.href); if (/\/buscar\?|\/search\?|\/catalogsearch|\/busqueda/i.test(u.pathname+u.search)) { safeUrl = u.origin + '/'; } } catch(_e) { if(safeUrl) { try { safeUrl = new URL(safeUrl).origin + '/'; } catch(_e2){} } } const isSearchEngine = /duckduckgo\.com|google\.com\/search|bing\.com\/search/i.test(safeUrl||''); const link = (safeUrl && !isSearchEngine) ? ` <a href="${safeUrl}" target="_blank" rel="noopener" style="color:#b45309;font-weight:700;text-decoration:underline">Abrir sitio</a>` : '';
                         return `<div style="margin:8px 0;padding:12px 14px;border-radius:12px;background:#fff7ed;border:1px solid #fdba74;color:#9a3412;line-height:1.45">
                             <div><strong>🤖 Agente Cotizador:</strong> ${m.msg}</div>
                             <div style="margin-top:6px;font-size:.95em">Puedo ayudarte a continuar: revisa el precio en el sitio y escríbelo manualmente en "Precio Venta".${link}</div>
@@ -1234,7 +1234,7 @@ body.apk-mode #autosaveStatus{font-size:.52rem !important}
                 const isGlobalMax = r.tienda===globalMax.tienda && r.max===globalMax.max;
                 const tags = (isGlobalMin?'<span style="color:#16a34a;font-weight:700"> [MENOR GLOBAL]</span>':'') + (isGlobalMax && validos.length>1?'<span style="color:#dc2626;font-weight:700"> [MAYOR GLOBAL]</span>':'');
                 const priceBtns = prices.map(p=>`<button type="button" class="btn-mini" style="border:1px solid ${p.color};color:${p.color};background:#fff" onclick="seleccionarPrecioBusqueda(${p.val}, '${String(r.tienda).replace(/'/g,"\\'")} (${p.label})')">${p.label}: $${formato(p.val)}</button>`).join(' ');
-                const safeUrl = (r.url && /^https?:\/\//i.test(r.url)) ? r.url : '';
+                const safeUrl = (r.url && /^https?:\/\//i.test(r.url) && !/duckduckgo\.com\/html|google\.com\/search|bing\.com\/search/i.test(r.url)) ? r.url : '';
                 const sourceLink = safeUrl ? `<div style="margin-top:6px;font-size:.9em">📍 Fuente: <a href="${safeUrl}" target="_blank" rel="noopener" style="color:#2563eb;text-decoration:underline;word-break:break-all">${safeUrl}</a></div>` : '<div style="margin-top:6px;font-size:.9em;color:#64748b">📍 Fuente: no disponible</div>';
                 return `<div class="resultado-precio${esEstimacion?' estimado':''}" style="padding:10px;border:1px solid #ddd;border-radius:8px;margin:8px 0">
                     <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
@@ -1652,10 +1652,10 @@ async function buscarGenericoChile(query, apiKey, timeoutMs=8000) {
                 ];
                 for (const targetSearchUrl of urls) {
                     const agent = await buscarConAgenteInterno(targetSearchUrl, q, Math.min(timeoutMs, 9000));
-                    if (agent && agent.valor > 0) return { ...agent, url: agent.url || targetSearchUrl, fuente_url: agent.url || targetSearchUrl, fuente: 'Agente Cotizador (web nacional)' };
+                    const agentUrl = (agent && agent.url && !/duckduckgo\.com|google\.com\/search/i.test(agent.url)) ? agent.url : '';
+                    if (agent && agent.valor > 0) return { ...agent, url: agentUrl, fuente_url: agentUrl, fuente: 'Agente Cotizador (web nacional)' };
                     if (agent && agent.agent_message && !agent.blocked) {
-                        // guarda mensaje pero sigue intentando otra variante
-                        var _lastAgent = { ...agent, url: agent.url || targetSearchUrl, fuente_url: agent.url || targetSearchUrl };
+                        var _lastAgent = { ...agent, url: agentUrl, fuente_url: agentUrl };
                     }
                 }
                 if (typeof _lastAgent !== 'undefined' && _lastAgent) return _lastAgent;
